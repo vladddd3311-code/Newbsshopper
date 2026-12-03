@@ -294,7 +294,7 @@ local CONFIG = {
 
     HOP_DELAY = 0.05, POLL_INTERVAL = 3, BROKEN_WAIT = 20,
     INITIAL_CHECK = 0.05, REPORT_DELAY = 0.2,
-    CONNECT_TIMEOUT = 12, MAX_ATTEMPTS = 3, FAILED_TTL = 600,
+    CONNECT_TIMEOUT = 20, MAX_ATTEMPTS = 3, FAILED_TTL = 600,
 
     DEBUG_SPROUT = true, CHECK_VICIOUS = true, CHECK_SPROUTS = true,
     AUTO_START = true,
@@ -4577,8 +4577,12 @@ function markTeleport(j) pendingTarget = j; pendingAt = os.clock(); resetRejoinT
 function clearTeleport() pendingTarget = nil; pendingAt = 0 end
 
 local isTeleportInProgress = false
+local recoveryThread, recoveryAttempts, nextRecoveryAt = nil, 0, 0
+local recoverySuspended = false
 
 function hopTo(jobId, placeId, isTaskHop)
+    if recoveryThread and coroutine.running() ~= recoveryThread then return false end
+    if os.clock() < nextRecoveryAt then return false end
     if isTeleportInProgress and (os.clock() - lastTeleportAt < 10) then
         return false
     end
@@ -4717,7 +4721,7 @@ task.spawn(function()
             if isConvertingHoney then
                 clearTeleport()
             else
-                local timeout = math.clamp(tonumber(CONFIG.CONNECT_TIMEOUT) or 10, 6, 14)
+                local timeout = math.clamp(tonumber(CONFIG.CONNECT_TIMEOUT) or 20, 15, 60)
                 if os.clock() - pendingAt >= timeout then
                     local target = pendingTarget
                     clearTeleport()
@@ -4732,17 +4736,7 @@ task.spawn(function()
                         end
                     end)
 
-                    task.wait(0.5)
-                    armTeleportPersistence()
-
-                    -- Подключаемся к другому проверенному живому серверу
-                    local newCandidates = getCandidateServers()
-                    if newCandidates and #newCandidates > 0 then
-                        local nextTarget = newCandidates[math.random(1, #newCandidates)]
-                        hopTo(nextTarget)
-                    else
-                        rejoinSame()
-                    end
+                    handleTeleportFailure("connection_timeout")
                 end
             end
         end
@@ -4754,34 +4748,41 @@ function rejoinSame()
     hopRandom()
 end
 
-local RETRYABLE_TELEPORT_CODES = { [2]=true, [3]=true, [279]=true, [267]=true }
+local RETRYABLE_TELEPORT_CODES = { [2]=true, [3]=true, [256]=true, [277]=true, [279]=true }
 local MAX_REJOIN_TRIES = 5
 function rejoinRetry(code)
-    rejoinTries += 1
-    local attempt = rejoinTries
-    task.wait(3) -- Таймаут перезахода: статично 3 секунды
-    armTeleportPersistence()
-    if CONFIG.ENABLE_BYPASS then bypassRecover("code_" .. tostring(code)) end
-    clearTeleport()
-    hopRandom()
+    handleTeleportFailure("code_" .. tostring(code))
 end
 
-local teleportLock = false
 function handleTeleportFailure(reason)
-    if teleportLock then return end
-    teleportLock = true
+    if not alive() or recoveryThread or os.clock() < nextRecoveryAt then return end
+    if recoveryAttempts >= MAX_REJOIN_TRIES then return end
+    recoveryAttempts += 1
+    local delay = math.min(30, 3 * 2^(recoveryAttempts-1))
+    nextRecoveryAt = os.clock()+delay
+    recoveryThread = coroutine.create(function()
+        local ok, err = pcall(function()
+            cancelRareTween()
+            armTeleportPersistence()
+            log("TP",string.format("Восстановление %d/%d через %dс: %s",recoveryAttempts,MAX_REJOIN_TRIES,delay,tostring(reason)))
+            task.wait(delay)
+            if not alive() then return end
+            isTeleportInProgress=false
+            clearTeleport()
+            hopRandom()
+        end)
+        if not ok then log("TP","Сбой восстановления: "..tostring(err)) end
+        nextRecoveryAt=os.clock()+math.max(15,tonumber(CONFIG.CONNECT_TIMEOUT) or 20)
+        recoveryThread=nil
+    end)
     clearTeleport()
-    task.wait(3) -- Таймаут перезахода: статично 3 секунды
-    armTeleportPersistence()
-    if CONFIG.ENABLE_BYPASS then bypassRecover(tostring(reason)) end
-    if attemptCounter >= (tonumber(CONFIG.MAX_ATTEMPTS) or 3) then clearFailures() end
-    hopRandom()
-    teleportLock = false
+    task.spawn(recoveryThread)
 end
 
 -- Автоматический обход Ошибки 2 (Connection Failed / Reconnect) и дисконнектов
 local lastErrorBypass = 0
 function checkAndBypassError()
+    if not alive() or recoveryThread or os.clock()<nextRecoveryAt or recoveryAttempts>=MAX_REJOIN_TRIES then return end
     if os.clock() - lastErrorBypass < 2 then return end
 
     local promptGui = nil
@@ -4794,7 +4795,7 @@ function checkAndBypassError()
     if not overlay then return end
 
     local errorPrompt = overlay:FindFirstChild("ErrorPrompt")
-    if not errorPrompt then return end
+    if not errorPrompt or not errorPrompt.Visible then return end
 
     local fullText = ""
     for _, d in ipairs(errorPrompt:GetDescendants()) do
@@ -4803,7 +4804,10 @@ function checkAndBypassError()
         end
     end
 
-    local isError2 = string.find(fullText, "Error Code: 2")
+    local code = tonumber(string.match(fullText,"[Cc]ode:%s*(%d+)"))
+    -- Retry connection failures; leave bans, kicks and access denials to the user.
+    if code and not ({[2]=true,[3]=true,[256]=true,[260]=true,[261]=true,[262]=true,[266]=true,[277]=true,[279]=true})[code] then return end
+    local isError2 = code ~= nil or string.find(fullText, "Error Code: 2")
         or string.find(fullText, "Error Code: 279")
         or string.find(fullText, "Error Code: 277")
         or string.find(fullText, "Error Code: 268")
@@ -4824,32 +4828,25 @@ function checkAndBypassError()
         lastErrorBypass = os.clock()
         log("TP", "[ОБХОД 267/279/DISCONNECT] Найдено окно сбоя подключения: " .. fullText:sub(1, 80))
 
-        -- Вооружаем персистентность (queue_on_teleport) перед перезаходом
-        armTeleportPersistence()
-        if CONFIG.ENABLE_BYPASS then bypassRecover("error_kick_267") end
-        if bypassActive and Bypass.Recover then pcall(Bypass.Recover, Bypass, "error_kick_267") end
-        if bypassActive and Bypass.Bypass267 then pcall(Bypass.Bypass267, Bypass) end
-
-        -- НИ В КОЕМ СЛУЧАЕ НЕ НАЖИМАЕМ Retry / Reconnect (так как это возвращает на тот же сервер!)
-        log("TP", "[ОБХОД СБОЯ] Ухожу на новый сервер (не текущий!)...")
-        pcall(function() errorPrompt.Visible = false end)
-        task.wait(1.5)
-        clearTeleport()
-        armTeleportPersistence()
-        hopRandom()
+        recoverySuspended=true
+        isConvertingHoney=false
+        if Hopper and Hopper.Mode then pcall(function() Hopper.Mode:Stop() end) end
+        handleTeleportFailure("disconnect_"..tostring(code or "unknown"))
     end
 end
 
 pcall(function()
     local GuiService = game:GetService("GuiService")
-    GuiService.ErrorMessageChanged:Connect(function()
+    trackConn(GuiService.ErrorMessageChanged:Connect(function()
+        if not alive() then return end
         task.wait(0.5)
         pcall(checkAndBypassError)
-    end)
+    end))
 end)
 
 task.spawn(function()
     while true do
+        if not alive() then return end
         pcall(checkAndBypassError)
         task.wait(1)
     end
@@ -4868,7 +4865,7 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
     isTeleportInProgress = false
     pcall(function() game:GetService("RunService"):Set3dRenderingEnabled(true) end)
 
-    local code = tonumber(result)
+    local code = tonumber(string.match(tostring(msg or ""),"[Cc]ode:%s*(%d+)"))
     log("TP", "TeleportInitFailed: " .. tostring(result) .. " (" .. tostring(msg) .. ")")
     if code and RETRYABLE_TELEPORT_CODES[code] then
         task.spawn(rejoinRetry, code); return
@@ -8961,6 +8958,7 @@ end
 
 local supervisorLog = false
 function Hopper.Supervise()
+    if recoverySuspended or recoveryThread then return end
     if not Hopper.Mode or not Hopper.currentKey then return end
     local thread = Hopper.Mode.thread
     local isAlive = false
@@ -9266,7 +9264,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.1",
+    Text = "v2.2",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
