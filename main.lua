@@ -158,6 +158,7 @@ end)
 ]==]
 
 local saveNow, applySettings
+local useSprinklerBuilder, collectTokensFor
 local teleportSnapshot
 local teleportArmed = false
 local teleportQueueStatus = "Not armed"
@@ -345,13 +346,18 @@ local CONFIG = {
 
     WALK_SPEED_MULT = 5.625, FLY_SPEED = 100, JUMP_POWER = 60,
 
-    BACKPACK_FILL_THRESHOLD = 0.95, HONEY_MAX_WAIT = 45,
+    BACKPACK_FILL_THRESHOLD = 0.95, HONEY_MAX_WAIT = 180,
 
     TOKEN_SCAN_INTERVAL = 0.14, TOKEN_PATROL_TIME = 20,
     FARM_REGION = "center", -- center / left / right
     ANTI_LAG = true,
     SUPER_OPTIMIZE = false,
     ATLAS_GRAPHICS = {},
+    ATLAS_CONVERT = {},
+    ATLAS_PRIORITY_TOKENS = {},
+    ATLAS_PLANTERS = {},
+    IGNORE_HONEY_TOKENS = false,
+    CLOSE_ON_DISCONNECT = true,
     FAST_RARE_TWEEN = false,
     FAST_RARE_ITEMS = {},
     DISABLE_3D_RENDERING = false,
@@ -550,7 +556,7 @@ local SAVED_KEYS = {
     "TOKEN_SCAN_INTERVAL","TOKEN_PATROL_TIME","FARM_REGION","ANTI_LAG","SUPER_OPTIMIZE","DISABLE_3D_RENDERING","AVOID_FRIENDS","SPRINKLER_KEYWORD","DIG_TOOL_KEYWORD",
     "ENABLE_AUTO_SPRINKLER","SPRINKLER_COUNT","ATLAS_GRAPHICS","FAST_RARE_TWEEN","FAST_RARE_ITEMS",
     "ENABLE_AUTO_DIG","FALLBACK_FARM_FIELD","IGNORE_TREAT_TOKENS","EMPTY_SLOT_KEYWORD","MY_HIVE_KEYWORD","CLAIM_TIMEOUT",
-    "BURST_LOOT_ENABLED","BURST_LOOT_TIME","PREFER_LOW_PLAYERS","MAX_PLAYERS","MIN_PLAYERS","TOKEN_PRIORITIES",
+    "BURST_LOOT_ENABLED","BURST_LOOT_TIME","PREFER_LOW_PLAYERS","MAX_PLAYERS","MIN_PLAYERS","ATLAS_PRIORITY_TOKENS","ATLAS_PLANTERS","ATLAS_CONVERT","IGNORE_HONEY_TOKENS","CLOSE_ON_DISCONNECT",
     "CHECK_METEORS","CHECK_WINDY","WINDY_HOVER_HEIGHT","AUTO_HARVEST_PLANTERS","SHOW_PLANTER_HUD","PLANTER_HUD_COLLAPSED",
     "PLANTERS_CONFIG","PUFF_AUTO_BOOST_EPIC","PUFF_SELECTED_BOOSTS","PUFF_MIN_LEVEL","PUFF_MAX_LEVEL",
     "DISCORD_WEBHOOK_URL","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID",
@@ -2909,982 +2915,564 @@ local ALL_BSS_FIELDS = {
     "Pine Tree Forest", "Rose Field", "Mountain Top Field", "Coconut Field", "Pepper Patch"
 }
 
--- Вспомогательные функции Atlas BSS для работы с плантаторами
+local ATLAS_PLANTER_INFO = {
+	["Paper Planter"] = 1,
+	["Ticket Planter"] = 2,
+	["Sticker Planter"] = 3,
+	["Festive Planter"] = 4,
+	["Plastic Planter"] = 2,
+	["Candy Planter"] = 4,
+	["Red Clay Planter"] = 6,
+	["Blue Clay Planter"] = 6,
+	["Tacky Planter"] = 8,
+	["Pesticide Planter"] = 10,
+	["Hydroponic Planter"] = 12,
+	["Heat-Treated Planter"] = 12,
+	["Petal Planter"] = 14,
+	["The Planter Of Plenty"] = 16,
+	comforting = { "Pine Tree Forest", "Bamboo Field", "Dandelion Field" },
+	invigorating = { "Pepper Patch", "Mountain Top Field", "Cactus Field", "Clover Field" },
+	refreshing = { "Coconut Field", "Strawberry Field", "Blue Flower Field" },
+	satisfying = { "Pumpkin Patch", "Pineapple Patch", "Sunflower Field" },
+	motivating = { "Rose Field", "Spider Field", "Stump Field", "Mushroom Field" },
+	timers = {},
+	planters = {
+		["Plastic Planter"] = {
+			GrowthFields = {},
+			NectarTypes = { satisfying = 1, comforting = 1, invigorating = 1, refreshing = 1, motivating = 1 },
+		},
+		["Ticket Planter"] = {
+			GrowthFields = {},
+			NectarTypes = { satisfying = 2, comforting = 2, invigorating = 2, refreshing = 2, motivating = 2 },
+		},
+		["Sticker Planter"] = {
+			GrowthFields = {},
+			NectarTypes = { satisfying = 2, comforting = 2, invigorating = 2, refreshing = 2, motivating = 2 },
+		},
+		["Festive Planter"] = {
+			GrowthFields = {},
+			NectarTypes = { satisfying = 3, comforting = 3, invigorating = 3, refreshing = 3, motivating = 3 },
+		},
+		["Candy Planter"] = {
+			GrowthFields = { ["Coconut Field"] = 1.25, ["Strawberry Field"] = 1.25, ["Pineapple Patch"] = 1.25 },
+			NectarTypes = { motivating = 1.2 },
+		},
+		["Red Clay Planter"] = {
+			GrowthFields = {
+				["Pepper Patch"] = 1.25,
+				["Rose Field"] = 1.25,
+				["Strawberry Field"] = 1.25,
+				["Mushroom Field"] = 1.25,
+			},
+			NectarTypes = { invigorating = 1.2, satisfying = 1.2 },
+		},
+		["Blue Clay Planter"] = {
+			GrowthFields = {
+				["Blue Flower Field"] = 1.25,
+				["Pine Tree Forest"] = 1.25,
+				["Stump Field"] = 1.25,
+				["Bamboo Field"] = 1.25,
+			},
+			NectarTypes = { refreshing = 1.2, comforting = 1.2 },
+		},
+		["Tacky Planter"] = {
+			GrowthFields = {
+				["Sunflower Field"] = 1.25,
+				["Mushroom Field"] = 1.25,
+				["Dandelion Field"] = 1.25,
+				["Clover Field"] = 1.25,
+				["Blue Flower Field"] = 1.25,
+			},
+			NectarTypes = { satisfying = 1.25, comforting = 1.25 },
+		},
+		["Pesticide Planter"] = {
+			GrowthFields = { ["Strawberry Field"] = 1.3, ["Spider Field"] = 1.3, ["Bamboo Field"] = 1.3 },
+			NectarTypes = { motivating = 1.3, satisfying = 1.3 },
+		},
+		["Hydroponic Planter"] = {
+			GrowthFields = {
+				["Blue Flower Field"] = 1.5,
+				["Pine Tree Forest"] = 1.5,
+				["Stump Field"] = 1.5,
+				["Bamboo Field"] = 1.5,
+			},
+			NectarTypes = { refreshing = 1.4, comforting = 1.4 },
+		},
+		["Heat-Treated Planter"] = {
+			GrowthFields = {
+				["Pepper Patch"] = 1.5,
+				["Rose Field"] = 1.5,
+				["Strawberry Field"] = 1.5,
+				["Mushroom Field"] = 1.5,
+			},
+			NectarTypes = { invigorating = 1.4, motivating = 1.4 },
+		},
+		["Petal Planter"] = {
+			GrowthFields = {
+				["Sunflower Field"] = 1.5,
+				["Dandelion Field"] = 1.5,
+				["Spider Field"] = 1.5,
+				["Pineapple Patch"] = 1.5,
+				["Coconut Field"] = 1.5,
+			},
+			NectarTypes = { satisfying = 1.5, comforting = 1.5 },
+		},
+		["The Planter Of Plenty"] = {
+			GrowthFields = {
+				["Mountain Top Field"] = 1.5,
+				["Coconut Field"] = 1.5,
+				["Pepper Patch"] = 1.5,
+				["Stump Field"] = 1.5,
+			},
+			NectarTypes = {
+				satisfying = 1.5,
+				comforting = 1.5,
+				invigorating = 1.5,
+				refreshing = 1.5,
+				motivating = 1.5,
+			},
+		},
+	},
+	swirled = {
+		["Plastic Planter"] = { field = "Coconut Field", cooldown = 2628000 },
+		["Candy Planter"] = { field = "Cactus Field", cooldown = 3110400 },
+		["Red Clay Planter"] = { field = "Sunflower Field", cooldown = 2628000 },
+		["Blue Clay Planter"] = { field = "Spider Field", cooldown = 2628000 },
+		["Tacky Planter"] = { field = "Pumpkin Patch", cooldown = 2628000 },
+		["Pesticide Planter"] = { field = "Strawberry Field", cooldown = 3110400 },
+		["Heat-Treated Planter"] = { field = "Blue Flower Field", cooldown = 3110400 },
+		["Hydroponic Planter"] = { field = "Mushroom Field", cooldown = 3110400 },
+		["Petal Planter"] = { field = "Strawberry Field", cooldown = 2628000 },
+	},
+	caustic = {
+		["Plastic Planter"] = { field = "Rose Field", cooldown = 2628000 },
+		["Candy Planter"] = { field = "Mountain Top Field", cooldown = 3110400 },
+		["Red Clay Planter"] = { field = "Clover Field", cooldown = 2628000 },
+		["Blue Clay Planter"] = { field = "Clover Field", cooldown = 2628000 },
+		["Tacky Planter"] = { field = "Bamboo Field", cooldown = 2628000 },
+		["Heat-Treated Planter"] = { field = "Coconut Field", cooldown = 3110400 },
+		["Hydroponic Planter"] = { field = "Coconut Field", cooldown = 3110400 },
+		["Petal Planter"] = { field = "Dandelion Field", cooldown = 2628000 },
+	},
+}
+local ATLAS_PLANTER_DEFAULTS = {
+		enabled = false,
+		method = "Manual",
+		manual = {
+			farmfield = false,
+			planter1 = {
+				harvest = false,
+				plant = false,
+				harvestatpercentage = true,
+				harvestat = 100,
+				harvestaftertime = false,
+				timetoharvest = 4,
+				ignoresmoking = false,
+				planter = "Plastic Planter",
+				field1 = "Dandelion Field",
+				field2 = "None",
+				field3 = "None",
+				field4 = "None",
+				lastfield = false,
+			},
+			planter2 = {
+				harvest = false,
+				plant = false,
+				harvestatpercentage = true,
+				harvestat = 100,
+				harvestaftertime = false,
+				timetoharvest = 4,
+				ignoresmoking = false,
+				planter = "Plastic Planter",
+				field1 = "Dandelion Field",
+				field2 = "None",
+				field3 = "None",
+				field4 = "None",
+				lastfield = false,
+			},
+			planter3 = {
+				harvest = false,
+				plant = false,
+				harvestatpercentage = true,
+				harvestat = 100,
+				harvestaftertime = false,
+				timetoharvest = 4,
+				ignoresmoking = false,
+				planter = "Plastic Planter",
+				field1 = "Dandelion Field",
+				field2 = "None",
+				field3 = "None",
+				field4 = "None",
+				lastfield = false,
+			},
+		},
+		nectar = {
+			preset = "Custom",
+			allowedplanters = false,
+			blacklistedfields = false,
+			ignorefielddeg = true,
+			ignoresmoking = false,
+			farmfield = false,
+			harvestatpercentage = false,
+			harvestat = 100,
+			harvestaftertime = true,
+			timetoharvest = 2,
+			comforting = false,
+			motivating = false,
+			satisfying = false,
+			refreshing = false,
+			invigorating = false,
+			comfortingp = 1,
+			motivatingp = 2,
+			satisfyingp = 3,
+			refreshingp = 4,
+			invigoratingp = 5,
+			comfortingmin2 = 16,
+			motivatingmin2 = 16,
+			satisfyingmin2 = 16,
+			refreshingmin2 = 16,
+			invigoratingmin2 = 16,
+			comfortinglastfield = "",
+			motivatinglastfield = "",
+			satisfyinglastfield = "",
+			refreshinglastfield = "",
+			invigoratinglastfield = "",
+		},
+		cycles = {
+			lastcycle = false,
+			started = false,
+			cycle1 = {
+				planter1 = { planter = "None", field = "Dandelion Field" },
+				planter2 = { planter = "None", field = "Dandelion Field" },
+				planter3 = { planter = "None", field = "Dandelion Field" },
+				ignoresmoking = false,
+				harvestatpercentage = true,
+				harvestat = 100,
+				harvestaftertime = false,
+				timetoharvest = 2,
+			},
+			cycle2 = {
+				planter1 = { planter = "None", field = "Dandelion Field" },
+				planter2 = { planter = "None", field = "Dandelion Field" },
+				planter3 = { planter = "None", field = "Dandelion Field" },
+				ignoresmoking = false,
+				harvestatpercentage = true,
+				harvestat = 100,
+				harvestaftertime = false,
+				timetoharvest = 2,
+			},
+			cycle3 = {
+				planter1 = { planter = "None", field = "Dandelion Field" },
+				planter2 = { planter = "None", field = "Dandelion Field" },
+				planter3 = { planter = "None", field = "Dandelion Field" },
+				ignoresmoking = false,
+				harvestatpercentage = true,
+				harvestat = 100,
+				harvestaftertime = false,
+				timetoharvest = 2,
+			},
+			cycle4 = {
+				planter1 = { planter = "None", field = "Dandelion Field" },
+				planter2 = { planter = "None", field = "Dandelion Field" },
+				planter3 = { planter = "None", field = "Dandelion Field" },
+				ignoresmoking = false,
+				harvestatpercentage = true,
+				harvestat = 100,
+				harvestaftertime = false,
+				timetoharvest = 2,
+			},
+			cycle5 = {
+				planter1 = { planter = "None", field = "Dandelion Field" },
+				planter2 = { planter = "None", field = "Dandelion Field" },
+				planter3 = { planter = "None", field = "Dandelion Field" },
+				ignoresmoking = false,
+				harvestatpercentage = true,
+				harvestat = 100,
+				harvestaftertime = false,
+				timetoharvest = 2,
+			},
+		},
+		rewards = {
+			enabled = false,
+			smoothie = false,
+			swirledwax = false,
+			swirledwaxp = false,
+			causticwax = false,
+			causticwaxp = false,
+		},
+	}
+local ATLAS_NECTAR_ICONS = {
+			["8137322789"] = "Comforting",
+			["8137317537"] = "Motivating",
+			["8137320184"] = "Satisfying",
+			["8137318809"] = "Refreshing",
+			["8137321630"] = "Invigorating",
+		}
+-- Atlas planter data and harvest protocol adapted to Hopper's movement/collector.
+local planterState={busy=false,nextCheck=0,cache={},cacheAt=0,status="Disabled",cycle=1,lastPlant={}}
+local planterTypesCache
+local function planterTypes()
+    if planterTypesCache then return planterTypesCache end
+    local ok,value=pcall(function() return require(game:GetService("ReplicatedStorage").PlanterTypes).GetTypes() end)
+    if ok and type(value)=="table" then planterTypesCache=value; return value end
+    return {}
+end
 local function getLocalPlantersTable()
-    local ok, res = pcall(function()
-        local rep = game:GetService("ReplicatedStorage")
-        local lpMod = rep:FindFirstChild("LocalPlanters")
-        if not lpMod then return nil end
-        local required = require(lpMod)
-        if not required then return nil end
-        local checkFn = required.CheckForNearbyHarvestablePlanters
-        if not checkFn then return nil end
-
-        local getUpv = (debug and debug.getupvalue) or getupvalue
-        if type(getUpv) == "function" then
-            local upv = getUpv(checkFn, 1)
-            if type(upv) == "table" then return upv end
-            local getUpvs = (debug and debug.getupvalues) or getupvalues
-            if type(getUpvs) == "function" then
-                local allUpvs = getUpvs(checkFn)
-                if type(allUpvs) == "table" then
-                    for _, v in pairs(allUpvs) do
-                        if type(v) == "table" then
-                            for _, entry in pairs(v) do
-                                if type(entry) == "table" and (entry.IsMine ~= nil or entry.ActorID ~= nil) then
-                                    return v
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        return nil
+    local ok,result=pcall(function()
+        local module=require(game:GetService("ReplicatedStorage").LocalPlanters)
+        local fn=module.CheckForNearbyHarvestablePlanters
+        local getter=(debug and debug.getupvalue) or getupvalue
+        if type(getter)~="function" then return nil end
+        local a,b=getter(fn,1)
+        if type(a)=="table" then return a end
+        if type(b)=="table" then return b end
     end)
-    if ok and res then return res end
-    return nil
+    return ok and result or nil
 end
-
-local function getPlanterDisplayNames()
-    local ok, res = pcall(function()
-        local rep = game:GetService("ReplicatedStorage")
-        local ptMod = rep:FindFirstChild("PlanterTypes")
-        if ptMod then
-            local pt = require(ptMod)
-            if pt and type(pt.GetTypes) == "function" then
-                return pt.GetTypes()
+local function atlasPlanterCfg()
+    if type(CONFIG.ATLAS_PLANTERS)~="table" then CONFIG.ATLAS_PLANTERS={} end
+    local function merge(target,defaults)
+        for key,value in pairs(defaults) do
+            if target[key]==nil then target[key]=type(value)=="table" and {} or value end
+            if type(value)=="table" then
+                if type(target[key])~="table" then target[key]={} end
+                merge(target[key],value)
             end
         end
-        return nil
-    end)
-    if ok and res then return res end
-    return nil
+    end
+    merge(CONFIG.ATLAS_PLANTERS,ATLAS_PLANTER_DEFAULTS)
+    return CONFIG.ATLAS_PLANTERS
 end
-
-function getPlanterType(model)
-    if not model then return "Unknown Planter" end
-
-    -- 0. Метод Atlas BSS: считывание названия из Gui Attach -> Planter Gui -> Bar -> TextLabel
-    -- Формат текста в игре: "Paper Planter (100%)" или "Red Clay Planter (55%)"
-    local guiAttach = model:FindFirstChild("Gui Attach")
-    if guiAttach then
-        local pGui = guiAttach:FindFirstChild("Planter Gui")
-        local bar = pGui and pGui:FindFirstChild("Bar")
-        local txtLbl = bar and bar:FindFirstChild("TextLabel")
-        if txtLbl and txtLbl.Text and txtLbl.Text ~= "" then
-            local matched = string.match(txtLbl.Text, "(.+)%s*%(")
-            if matched then
-                local clean = matched:gsub("^%s*(.-)%s*$", "%1")
-                for _, pType in ipairs(ALL_PLANTER_TYPES) do
-                    if string.lower(pType) == string.lower(clean)
-                       or string.find(string.lower(clean), string.lower(pType), 1, true)
-                       or string.find(string.lower(pType), string.lower(clean), 1, true) then
-                        return pType
-                    end
-                end
-                if clean ~= "" then return clean end
-            end
-        end
-    end
-
-    -- 1. Метод Atlas BSS: сопоставление через LocalPlanters upvalue
-    local lpTable = getLocalPlantersTable()
-    if lpTable then
-        local pTypes = getPlanterDisplayNames()
-        for _, lp in pairs(lpTable) do
-            if lp.Model == model or (lp.Position and model:IsA("BasePart") and (lp.Position - model.Position).Magnitude < 4) then
-                if pTypes and lp.Type and pTypes[lp.Type] and pTypes[lp.Type].DisplayName then
-                    return pTypes[lp.Type].DisplayName
-                end
-                if lp.DisplayName then return lp.DisplayName end
-                if lp.Type then return tostring(lp.Type) end
-            end
-        end
-    end
-
-    -- 2. Проверка атрибутов и имени модели
-    local raw = model:GetAttribute("Type") or model:GetAttribute("PlanterType") or model.Name
-    local low = string.lower(tostring(raw))
-    for _, pType in ipairs(ALL_PLANTER_TYPES) do
-        local pLow = string.lower(pType)
-        local short = pLow:gsub("%s*planter%s*", ""):gsub("the%s*", ""):gsub("%s*of%s*", "")
-        if string.find(low, short, 1, true) then
-            return pType
-        end
-    end
-
-    -- 3. Резервный поиск по всем TextLabel внутри модели
-    for _, desc in ipairs(model:GetDescendants()) do
-        if desc:IsA("TextLabel") then
-            local tLow = string.lower(desc.Text or "")
-            local matched = string.match(desc.Text or "", "(.+)%s*%(")
-            if matched then
-                local clean = matched:gsub("^%s*(.-)%s*$", "%1")
-                for _, pType in ipairs(ALL_PLANTER_TYPES) do
-                    if string.lower(pType) == string.lower(clean) then
-                        return pType
-                    end
-                end
-            end
-            for _, pType in ipairs(ALL_PLANTER_TYPES) do
-                local pLow = string.lower(pType)
-                local short = pLow:gsub("%s*planter%s*", ""):gsub("the%s*", ""):gsub("%s*of%s*", "")
-                if string.find(tLow, short, 1, true) then
-                    return pType
-                end
-            end
-        end
-    end
-    return model.Name
+CONFIG.AUTO_HARVEST_PLANTERS=atlasPlanterCfg().enabled
+local function planterPercent(model)
+    local growth=model and model:FindFirstChild("GrowthPercent")
+    return growth and math.clamp(tonumber(growth.Value) or 0,0,1)*100 or 0
 end
-
-function getPlanterProgress(model)
-    if not model then return 0, "0%" end
-    local percent = nil
-    local timeLeftStr = nil
-    local isFullyReady = false
-
-    -- 0. Метод Atlas BSS: ValueObject "GrowthPercent" (1.0 = 100%)
-    local growthVal = model:FindFirstChild("GrowthPercent")
-    if growthVal then
-        local rawVal = nil
-        if growthVal:IsA("ValueObject") or growthVal:IsA("NumberValue") or growthVal:IsA("IntValue") or growthVal:IsA("DoubleConstrainedValue") then
-            rawVal = growthVal.Value
-        elseif type(growthVal.Value) == "number" then
-            rawVal = growthVal.Value
-        end
-        if type(rawVal) == "number" then
-            local p = (rawVal <= 1.0001 and rawVal >= 0) and (rawVal * 100) or rawVal
-            percent = p
-            if p >= 99.9 or rawVal >= 1 then
-                isFullyReady = true
-                percent = 100
-                timeLeftStr = "Ready!"
-            end
-        end
-    end
-
-    -- 1. Метод Atlas BSS: Gui Attach -> Planter Gui -> Bar -> TextLabel
-    local guiAttach = model:FindFirstChild("Gui Attach")
-    local pGui = guiAttach and guiAttach:FindFirstChild("Planter Gui")
-    local bar = pGui and pGui:FindFirstChild("Bar")
-    local txtLbl = bar and bar:FindFirstChild("TextLabel")
-    if txtLbl and txtLbl.Text and txtLbl.Text ~= "" then
-        local txt = txtLbl.Text
-        local low = string.lower(txt)
-        local pMatch = string.match(txt, "%((%d+%.?%d*)%%%s*%)") or string.match(txt, "(%d+%.?%d*)%%")
-        if pMatch then
-            local num = tonumber(pMatch)
-            if num then
-                percent = num
-                if num >= 100 then
-                    isFullyReady = true
-                    percent = 100
-                    timeLeftStr = "Ready!"
-                else
-                    isFullyReady = false
-                end
-            end
-        end
-
-        if string.find(low, "ready to harvest", 1, true) or string.find(low, "harvest!", 1, true)
-           or (string.find(low, "ready", 1, true) and not string.find(low, "ready in", 1, true) and not string.find(low, "not ready", 1, true) and not string.find(low, "grow", 1, true)) then
-            isFullyReady = true
-            percent = 100
-            timeLeftStr = "Ready!"
-        elseif string.find(low, "left", 1, true) or string.find(txt, ":", 1, true) or string.find(low, "ready in", 1, true) then
-            timeLeftStr = timeLeftStr or txt
-        end
-    end
-
-    -- 2. Проверка атрибутов модели
-    if percent == nil then
-        local attrPct = model:GetAttribute("Progress") or model:GetAttribute("Growth") or model:GetAttribute("Percent")
-        if type(attrPct) == "number" then
-            local p = (attrPct <= 1.05 and attrPct > 0) and (attrPct * 100) or attrPct
-            percent = p
-            if p >= 99.9 then
-                isFullyReady = true
-                percent = 100
-                timeLeftStr = "Ready!"
-            end
-        end
-    end
-    local attrTime = model:GetAttribute("TimeLeft") or model:GetAttribute("Remaining") or model:GetAttribute("Duration")
-    if attrTime and not timeLeftStr then timeLeftStr = tostring(attrTime) end
-
-    -- 3. Резервный поиск по потомкам (ТОЛЬКО парсинг явных процентов и надписей, БЕЗ ошибочного детекта по размеру контейнера Bar)
-    if percent == nil then
-        for _, desc in ipairs(model:GetDescendants()) do
-            if desc:IsA("TextLabel") then
-                local txt = desc.Text or ""
-                local low = string.lower(txt)
-                local pMatch = string.match(txt, "(%d+%.?%d*)%%")
-                if pMatch then
-                    local num = tonumber(pMatch)
-                    if num then
-                        percent = num
-                        if num >= 100 then
-                            isFullyReady = true
-                            percent = 100
-                            timeLeftStr = "Ready!"
-                        end
-                        break
+function findMyActivePlanters(force)
+    if not force and os.clock()-planterState.cacheAt<1 then return planterState.cache end
+    local result={}
+    local records=getLocalPlantersTable()
+    local folder=Workspace:FindFirstChild("Planters")
+    local types=planterTypes()
+    if records then
+        for _,record in pairs(records) do
+            if type(record)=="table" and record.IsMine then
+                local descriptor=types[record.Type]
+                local name=descriptor and descriptor.DisplayName or tostring(record.Type or "")
+                local pos=record.Position or (record.Model and worldPos(record.Model))
+                local bulb
+                if pos and folder then
+                    for _,candidate in ipairs(folder:GetChildren()) do
+                        if candidate.Name=="PlanterBulb" and candidate:FindFirstChild("Gui Attach")
+                            and (candidate.Position-pos).Magnitude<10 then bulb=candidate; break end
                     end
                 end
-                if string.find(low, "ready to harvest", 1, true) or string.find(low, "harvest!", 1, true) then
-                    isFullyReady = true
-                    percent = 100
-                    timeLeftStr = "Ready!"
-                    break
+                if pos and record.ActorID~=nil then
+                    local percent=planterPercent(bulb)
+                    local field=getFieldForPos(pos,45)
+                    local spores=bulb and bulb:FindFirstChild("PuffshroomSpores")
+                    result[#result+1]={type=name,name=name,actorID=record.ActorID,model=bulb or record.Model,
+                        position=pos,field=field or "Unknown Field",percent=percent,ready=percent>=100,
+                        smoking=spores and spores.Enabled==true or false,
+                        statusStr=string.format("%.0f%%",percent),growth=percent/100}
                 end
             end
         end
     end
-
-    -- Если процент так и не определен или меньше 100 — плантатор НЕ готов!
-    percent = percent or 0
-    if percent < 100 then
-        isFullyReady = false
-    end
-
-    local statusStr
-    if isFullyReady then
-        statusStr = "Ready!"
-    elseif timeLeftStr and timeLeftStr ~= "" then
-        statusStr = string.format("%.1f%% (%s)", percent, timeLeftStr)
-    else
-        statusStr = string.format("%.1f%%", percent)
-    end
-    return percent, statusStr
+    table.sort(result,function(a,b) return tostring(a.actorID)<tostring(b.actorID) end)
+    planterState.cache=result
+    planterState.cacheAt=os.clock()
+    return result
 end
-
-local cachedPlantersFolder = nil
-
-local function getAllPlanterCandidates()
-    local candidates = {}
-    local seen = {}
-
-    local function addCandidate(model)
-        if model and not seen[model] and (model:IsA("Model") or model:IsA("BasePart")) then
-            seen[model] = true
-            table.insert(candidates, model)
+local function planterInventory()
+    local ok,stats=pcall(function() return require(game:GetService("ReplicatedStorage").ClientStatCache).Get() end)
+    local inventory={}
+    if ok and type(stats)=="table" then
+        for name,count in pairs(stats.Eggs or {}) do
+            if string.find(name,"Planter",1,true) and (tonumber(count) or 0)>0 then inventory[name]=true end
         end
     end
-
-    local function checkAndAdd(item)
-        if not item then return end
-        if item:IsA("Model") or item:IsA("BasePart") then
-            addCandidate(item)
-        elseif item:IsA("Folder") or item:IsA("Configuration") then
-            for _, sub in ipairs(item:GetChildren()) do
-                if sub:IsA("Model") or sub:IsA("BasePart") or sub:FindFirstChildWhichIsA("BasePart", true) then
-                    addCandidate(sub)
-                end
-            end
-        end
-    end
-
-    -- 1. Сначала проверяем кэшированную папку
-    if cachedPlantersFolder and cachedPlantersFolder.Parent then
-        for _, ch in ipairs(cachedPlantersFolder:GetChildren()) do
-            checkAndAdd(ch)
-        end
-    end
-
-    -- 2. Проверяем Workspace.Planters и LocalPlanters (основное хранилище плантаторов BSS из Atlas)
-    local plantersFolder = Workspace:FindFirstChild("Planters")
-    if plantersFolder then
-        cachedPlantersFolder = plantersFolder
-        for _, ch in ipairs(plantersFolder:GetChildren()) do
-            checkAndAdd(ch)
-            if ch.Name == "LocalPlanters" then
-                for _, sub in ipairs(ch:GetChildren()) do
-                    checkAndAdd(sub)
-                end
-            end
-        end
-    end
-
-    -- 3. Известные контейнеры плантаторов в Workspace
-    local folders = {
-        Workspace:FindFirstChild("LocalPlanters"),
-        Workspace:FindFirstChild("ActivePlanters"),
-        Workspace:FindFirstChild("PlanterModels"),
-        Workspace:FindFirstChild("Core") and Workspace.Core:FindFirstChild("Planters"),
-        Workspace:FindFirstChild("Happenings") and Workspace.Happenings:FindFirstChild("Planters"),
-        Workspace:FindFirstChild("FlowerZones"),
-        Workspace:FindFirstChild("Fields"),
-        Workspace:FindFirstChild("Models"),
-        Workspace:FindFirstChild("Debris"),
-    }
-    for _, f in ipairs(folders) do
-        if f then
-            for _, ch in ipairs(f:GetChildren()) do
-                local nLow = string.lower(ch.Name)
-                if string.find(nLow, "planter", 1, true) or ch.Name == "PlanterBulb" or f.Name == "Planters" or f.Name == "LocalPlanters" or f.Name == "ActivePlanters" or f.Name == "PlanterModels" then
-                    checkAndAdd(ch)
-                    cachedPlantersFolder = f
-                end
-            end
-        end
-    end
-
-    -- 4. Прямые потомки Workspace
-    for _, ch in ipairs(Workspace:GetChildren()) do
-        local nLow = string.lower(ch.Name)
-        if string.find(nLow, "planter", 1, true) or ch.Name == "PlanterBulb" then
-            checkAndAdd(ch)
-        end
-    end
-
-    -- 5. Быстрый поиск по потомкам Workspace по ProximityPrompt и BillboardGui (если кандидатов нет)
-    if #candidates == 0 then
-        for _, desc in ipairs(Workspace:GetDescendants()) do
-            if desc:IsA("ProximityPrompt") then
-                local act = string.lower(desc.ActionText or "")
-                local obj = string.lower(desc.ObjectText or "")
-                if string.find(act, "harvest", 1, true) or string.find(act, "planter", 1, true)
-                   or string.find(obj, "planter", 1, true) then
-                    local m = desc:FindFirstAncestorWhichIsA("Model") or desc.Parent
-                    if m then
-                        addCandidate(m)
-                        if m.Parent then cachedPlantersFolder = m.Parent end
-                    end
-                end
-            elseif desc:IsA("BillboardGui") then
-                local isPlanter = false
-                for _, lbl in ipairs(desc:GetChildren()) do
-                    if lbl:IsA("TextLabel") and string.find(string.lower(lbl.Text or ""), "planter", 1, true) then
-                        isPlanter = true; break
-                    end
-                end
-                if isPlanter then
-                    local m = desc:FindFirstAncestorWhichIsA("Model") or desc.Parent
-                    if m then
-                        addCandidate(m)
-                        if m.Parent then cachedPlantersFolder = m.Parent end
-                    end
-                end
-            end
-        end
-    end
-
-    return candidates
+    return inventory
 end
-
-function isPlanterMine(pModel)
-    if not pModel then return false end
-    local myName = string.lower(player.Name)
-    local myId = tostring(player.UserId)
-
-    -- 0. Метод Atlas BSS: проверка через upvalue ReplicatedStorage.LocalPlanters (IsMine == true)
-    local lpTable = getLocalPlantersTable()
-    if lpTable then
-        for _, lp in pairs(lpTable) do
-            if lp.IsMine then
-                if lp.Model == pModel or (pModel:IsA("BasePart") and lp.Model and lp.Model:IsAncestorOf(pModel)) then
-                    return true
-                end
-                local pPos = worldPos(pModel)
-                if pPos and lp.Position and (lp.Position - pPos).Magnitude < 5 then
-                    return true
-                end
-            end
+local function currentNectars()
+    local result={}
+    local pg=player:FindFirstChild("PlayerGui")
+    if not pg then return result end
+    for i,obj in ipairs(pg:GetDescendants()) do
+        if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+            local name=ATLAS_NECTAR_ICONS[string.match(obj.Image,"%d+")]
+            local bg=obj.Parent
+            local bar=bg and bg:FindFirstChild("Bar")
+            if name and bar and bar:IsA("GuiObject") then result[string.lower(name)]=bar.Size.Y.Scale*24 end
         end
+        if i%128==0 then task.wait() end
     end
-
-    -- 0.1. Если модель находится внутри "LocalPlanters" - это гарантированно НАШ плантатор!
-    if pModel:FindFirstAncestor("LocalPlanters") then
-        return true
-    end
-    local parent = pModel.Parent
-    if parent and (string.lower(parent.Name) == "localplanters" or string.find(string.lower(parent.Name), "local", 1, true)) then
-        return true
-    end
-
-    -- 1. ProximityPrompt (В BSS у чужих плантаторов НЕТ промпта сбора для локального игрока!)
-    for _, prompt in ipairs(pModel:GetDescendants()) do
-        if prompt:IsA("ProximityPrompt") then
-            local act = string.lower(prompt.ActionText or "")
-            local obj = string.lower(prompt.ObjectText or "")
-            if string.find(act, "harvest", 1, true) or string.find(act, "planter", 1, true)
-               or string.find(obj, "planter", 1, true) or prompt.Enabled then
-                return true
-            end
-        end
-    end
-
-    -- 2. Имя модели совпадает с именем или UserId
-    local mName = string.lower(pModel.Name)
-    if mName == myName or mName == myId or string.find(mName, myId, 1, true) or string.find(mName, myName, 1, true) then
-        return true
-    end
-
-    -- 3. Атрибуты (Owner, UserId, Player, OwnerId, Placer, Account)
-    for _, attrName in ipairs({ "Owner", "UserId", "Player", "OwnerId", "Placer", "Account", "Creator" }) do
-        local val = pModel:GetAttribute(attrName)
-        if val then
-            local s = string.lower(tostring(val))
-            if s == myName or s == myId or string.find(s, myId, 1, true) or string.find(s, myName, 1, true) then
-                return true
-            end
-        end
-    end
-
-    -- 4. ValueObject объекты
-    for _, valName in ipairs({ "Owner", "Player", "UserId", "PlayerRef", "OwnerRef", "Placer" }) do
-        local obj = pModel:FindFirstChild(valName)
-        if obj then
-            if obj:IsA("ObjectValue") and obj.Value == player then
-                return true
-            elseif obj.Value then
-                local s = string.lower(tostring(obj.Value))
-                if s == myName or s == myId or string.find(s, myId, 1, true) or string.find(s, myName, 1, true) then
-                    return true
-                end
-            end
-        end
-    end
-
-    -- 5. Текстовые метки с UserId или ником (например: "4039616847(81%)")
-    for _, desc in ipairs(pModel:GetDescendants()) do
-        if desc:IsA("TextLabel") then
-            local txt = string.lower(desc.Text or "")
-            if string.find(txt, myId, 1, true) or string.find(txt, myName, 1, true) then
-                return true
-            end
-        end
-    end
-
-    -- 6. Если один на сервере - все плантаторы на сервере принадлежат нам
-    if #Players:GetPlayers() <= 1 then
-        return true
-    end
-
+    return result
+end
+local function planterPresent(actor)
+    for _,p in ipairs(findMyActivePlanters(true)) do if p.actorID==actor then return true end end
     return false
 end
-
-function findMyActivePlanters()
-    local rawPlanters = {}
-    local candidates = getAllPlanterCandidates()
-
-    for _, pModel in ipairs(candidates) do
-        if isPlanterMine(pModel) then
-            local pType = getPlanterType(pModel)
-            local percent, statusStr = getPlanterProgress(pModel)
-            local fieldName = detectField(pModel) or "Unknown Field"
-            local ready = (percent >= 100) or (statusStr == "Ready!")
-
-            table.insert(rawPlanters, {
-                type = pType,
-                model = pModel,
-                field = fieldName,
-                percent = percent,
-                statusStr = statusStr,
-                ready = ready,
-            })
-        end
-    end
-
-    -- Дедупликация: ровно 1 строка на каждый тип плантатора в HUD и в задачах
-    local myPlanters = {}
-    local byType = {}
-    for _, info in ipairs(rawPlanters) do
-        local key = info.type
-        if not byType[key] then
-            byType[key] = info
-            table.insert(myPlanters, info)
-        else
-            local existing = byType[key]
-            -- Предпочитаем запись с большим прогрессом и известным полем
-            if info.percent and info.percent > (existing.percent or 0) then
-                existing.percent = info.percent
-                existing.statusStr = info.statusStr
-                existing.ready = info.ready
-            end
-            if (existing.field == "Unknown Field" or not existing.field) and info.field and info.field ~= "Unknown Field" then
-                existing.field = info.field
-            end
-            if info.model and info.model:FindFirstChild("Gui Attach") then
-                existing.model = info.model
-            end
-        end
-    end
-
-    return myPlanters
+local function goPlanter(pos)
+    local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not root then return false end
+    moveRootToPosition(root,getGroundPos(pos),12)
+    return alive() and root.Parent and (root.Position-pos).Magnitude<18
 end
-
-function confirmPlanterHarvestModal()
-    local pg = player:FindFirstChild("PlayerGui")
-    if not pg then return false end
-
-    -- 0. Метод Atlas BSS: Канонический путь ScreenGui.QuestionBox.Box.YesButton
-    local screenGui = pg:FindFirstChild("ScreenGui")
-    if screenGui then
-        local qBox = screenGui:FindFirstChild("QuestionBox")
-        if qBox and qBox.Visible then
-            local box = qBox:FindFirstChild("Box")
-            local descLbl = box and (box:FindFirstChildWhichIsA("TextLabel") or qBox:FindFirstChildWhichIsA("TextLabel"))
-            local dText = string.lower(descLbl and descLbl.Text or "")
-            local isEarlyWarning = string.find(dText, "still growing", 1, true)
-                or string.find(dText, "before it", 1, true)
-                or string.find(dText, "not ready", 1, true)
-            if isEarlyWarning then
-                log("Плантатор", "⚠️ Плантатор ещё не созрел! Закрываю диалог (нажимаю No)...")
-                local noBtn = box and (box:FindFirstChild("NoButton") or box:FindFirstChild("No") or box:FindFirstChild("Cancel"))
-                if noBtn then
-                    pcall(function()
-                        if type(firesignal) == "function" then firesignal(noBtn.MouseButton1Click); firesignal(noBtn.Activated) end
-                    end)
+local function harvestAtlasPlanter(planter)
+    if not goPlanter(planter.position) then return false end
+    local events=game:GetService("ReplicatedStorage"):FindFirstChild("Events")
+    local remote=events and events:FindFirstChild("PlanterModelCollect")
+    if not remote then planterState.status="PlanterModelCollect unavailable"; return false end
+    for _=1,2 do
+        if not planterPresent(planter.actorID) then break end
+        remote:FireServer(planter.actorID)
+        local untilAt=os.clock()+2
+        repeat task.wait(0.2) until not alive() or not planterPresent(planter.actorID) or os.clock()>=untilAt
+    end
+    if not alive() or planterPresent(planter.actorID) then return false end
+    LOOT_REPORT_STATS.planters=(LOOT_REPORT_STATS.planters or 0)+1
+    collectTokensFor(planter.name=="The Planter Of Plenty" and 50 or 40,function() return not alive() end,planter.position,true)
+    return true
+end
+local function plantAtlasPlanter(name,field)
+    if not name or name=="None" or not field or field=="None" then return false end
+    if os.clock()-(planterState.lastPlant[name] or -100)<30 then return false end
+    local zone=getFieldPart(field)
+    if not zone or not goPlanter(zone.Position) then return false end
+    local events=game:GetService("ReplicatedStorage"):FindFirstChild("Events")
+    local remote=events and events:FindFirstChild("PlayerActivesCommand")
+    if not remote then return false end
+    planterState.lastPlant[name]=os.clock()
+    remote:FireServer({Name=name})
+    local untilAt=os.clock()+3
+    repeat
+        task.wait(0.25)
+        for _,p in ipairs(findMyActivePlanters(true)) do if p.name==name and p.field==field then return true end end
+    until not alive() or os.clock()>untilAt
+    return false
+end
+local function harvestDue(p,cfg)
+    if cfg.ignoresmoking and p.smoking then return false end
+    if p.ready then return true end
+    if cfg.harvestatpercentage and p.percent>=(tonumber(cfg.harvestat) or 100) then return true end
+    local hours=ATLAS_PLANTER_INFO[p.name]
+    return cfg.harvestaftertime and type(hours)=="number" and p.growth*hours>=(tonumber(cfg.timetoharvest) or 2)
+end
+local function slotFor(cfg,name)
+    for i=1,3 do local slot=cfg["planter"..i]; if slot and slot.planter==name then return slot end end
+end
+function managePlanters()
+    local cfg=atlasPlanterCfg()
+    if not cfg.enabled or planterState.busy or os.clock()<planterState.nextCheck then return false end
+    planterState.busy=true; planterState.nextCheck=os.clock()+10
+    local ok,changed=pcall(function()
+        local active=findMyActivePlanters(true)
+        if not getLocalPlantersTable() then planterState.status="Real cannot read LocalPlanters"; return false end
+        local method=cfg.method
+        planterState.cycle=math.clamp(tonumber(cfg.cycles.lastcycle) or planterState.cycle,1,5)
+        local cycle=cfg.cycles["cycle"..planterState.cycle]
+        local harvested=false
+        for _,p in ipairs(active) do
+            local harvestCfg=method=="Nectar" and cfg.nectar or method=="Cycles" and cycle or slotFor(cfg.manual,p.name)
+            if harvestCfg and (method~="Manual" or harvestCfg.harvest) and harvestDue(p,harvestCfg) then
+                planterState.status="Harvesting "..p.name
+                if harvestAtlasPlanter(p) then
+                    harvested=true
+                    if method=="Manual" then harvestCfg.lastfield=p.field end
+                    for key,fields in pairs(ATLAS_PLANTER_INFO) do
+                        if type(fields)=="table" and table.find(fields,p.field) then cfg.nectar[key.."lastfield"]=p.field end
+                    end
                 end
-                return false
-            end
-
-            local yesBtn = box and (box:FindFirstChild("YesButton") or box:FindFirstChild("Yes"))
-            if yesBtn then
-                log("Плантатор", "🟢 [Atlas] Нажата каноническая кнопка QuestionBox.Box.YesButton!")
-                pcall(function()
-                    if type(firesignal) == "function" then
-                        firesignal(yesBtn.MouseButton1Click)
-                        firesignal(yesBtn.Activated)
-                    end
-                end)
-                pcall(function()
-                    if type(getconnections) == "function" then
-                        for _, c in ipairs(getconnections(yesBtn.MouseButton1Click)) do c:Fire() end
-                        for _, c in ipairs(getconnections(yesBtn.Activated)) do c:Fire() end
-                    end
-                end)
-                pcall(function()
-                    local vim = game:GetService("VirtualInputManager")
-                    if vim then
-                        local center = yesBtn.AbsolutePosition + (yesBtn.AbsoluteSize * 0.5)
-                        local inset = game:GetService("GuiService"):GetGuiInset()
-                        vim:SendMouseMoveEvent(center.X, center.Y, game)
-                        vim:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 1)
-                        task.wait(0.04)
-                        vim:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 1)
-                        vim:SendMouseMoveEvent(center.X + inset.X, center.Y + inset.Y, game)
-                        vim:SendMouseButtonEvent(center.X + inset.X, center.Y + inset.Y, 0, true, game, 1)
-                        task.wait(0.04)
-                        vim:SendMouseButtonEvent(center.X + inset.X, center.Y + inset.Y, 0, false, game, 1)
-                    end
-                end)
-                pcall(function()
-                    local vu = game:GetService("VirtualUser")
-                    if vu then
-                        local center = yesBtn.AbsolutePosition + (yesBtn.AbsoluteSize * 0.5)
-                        vu:CaptureController()
-                        vu:ClickButton1(Vector2.new(center.X, center.Y))
-                    end
-                end)
-                return true
             end
         end
-    end
-
-    -- 1. Резервный поиск диалогового окна подтверждения сбора плантатора по всему PlayerGui
-    for index, desc in ipairs(pg:GetDescendants()) do
-        if index % 128 == 0 then task.wait() end
-        if desc:IsA("TextLabel") or desc:IsA("TextButton") then
-            local t = string.lower(desc.Text or "")
-            local isEarlyWarning = string.find(t, "still growing", 1, true)
-                or string.find(t, "before it", 1, true)
-                or string.find(t, "not ready", 1, true)
-            if isEarlyWarning then
-                log("Плантатор", "⚠️ Плантатор ещё растёт! Закрываю диалог сбора...")
-                local dialogContainer = desc.Parent
-                if dialogContainer then
-                    for _, elem in ipairs(dialogContainer:GetDescendants()) do
-                        if elem:IsA("TextButton") or elem:IsA("ImageButton") then
-                            local eTxt = string.lower(elem.Text or "")
-                            local eName = string.lower(elem.Name or "")
-                            if eTxt == "no" or eName == "no" or string.find(eTxt, "no", 1, true) or string.find(eTxt, "cancel", 1, true) then
-                                pcall(function() if type(firesignal) == "function" then firesignal(elem.MouseButton1Click); firesignal(elem.Activated) end end)
-                                break
-                            end
-                        end
-                    end
-                end
-                return false
+        active=findMyActivePlanters(true)
+        if method=="Cycles" and #active==0 and cfg.cycles.started and harvested then
+            planterState.cycle=planterState.cycle%5+1
+            cfg.cycles.lastcycle=planterState.cycle; cfg.cycles.started=false
+            cycle=cfg.cycles["cycle"..planterState.cycle]
+        end
+        local inventory=planterInventory()
+        local function occupied(name,field)
+            for _,p in ipairs(active) do if p.name==name or p.field==field then return true end end
+            return false
+        end
+        local function plant(name,field)
+            if #active>=3 or not inventory[name] or occupied(name,field) then return false end
+            planterState.status="Planting "..name.." · "..field
+            if plantAtlasPlanter(name,field) then active=findMyActivePlanters(true); return true end
+            return false
+        end
+        if method=="Nectar" and #active<3 then
+            local n=cfg.nectar
+            local levels=currentNectars()
+            local candidates={}
+            for _,key in ipairs({"comforting","motivating","satisfying","refreshing","invigorating"}) do
+                if n[key] then candidates[#candidates+1]={key=key,level=levels[key] or 0,priority=n[key.."p"] or 5,min=n[key.."min2"] or 16} end
             end
-
-            local isPlanterModal = (
-                (string.find(t, "harvest", 1, true) and (string.find(t, "planter", 1, true) or string.find(t, "done", 1, true)))
-                or string.find(t, "done growing", 1, true)
-                or (string.find(t, "harvest the", 1, true) and string.find(t, "planter", 1, true))
-                or (string.find(t, "claim", 1, true) and string.find(t, "planter", 1, true))
-            )
-
-            if isPlanterModal then
-                local dialogContainer = desc.Parent
-                if dialogContainer then
-                    local searchScopes = { dialogContainer, dialogContainer.Parent, dialogContainer.Parent and dialogContainer.Parent.Parent, dialogContainer.Parent and dialogContainer.Parent.Parent and dialogContainer.Parent.Parent.Parent }
-                    for _, container in ipairs(searchScopes) do
-                        if container then
-                            for _, elem in ipairs(container:GetDescendants()) do
-                                if elem:IsA("TextButton") or elem:IsA("ImageButton") or elem:IsA("GuiObject") then
-                                    local eTxt = (elem:IsA("TextButton") or elem:IsA("TextLabel")) and string.lower(elem.Text or "") or ""
-                                    local eName = string.lower(elem.Name or "")
-                                    local childTxt = ""
-                                    local lbl = elem:FindFirstChildWhichIsA("TextLabel", true)
-                                    if lbl then childTxt = string.lower(lbl.Text or "") end
-
-                                    -- Определяем кнопку "Yes" / "Confirm"
-                                    local isYes = (eTxt == "yes" or childTxt == "yes" or eName == "yes"
-                                        or string.find(eName, "yes", 1, true)
-                                        or string.find(eTxt, "yes", 1, true)
-                                        or string.find(childTxt, "yes", 1, true)
-                                        or string.find(eTxt, "confirm", 1, true)
-                                        or string.find(eName, "confirm", 1, true))
-
-                                    if isYes then
-                                        log("Плантатор", "🟢 Нажата кнопка [ Yes ] в диалоге сбора плантатора!")
-
-                                        -- 1. firesignal
-                                        pcall(function()
-                                            if type(firesignal) == "function" then
-                                                if elem:IsA("GuiButton") then
-                                                    firesignal(elem.MouseButton1Click)
-                                                    firesignal(elem.MouseButton1Down)
-                                                    firesignal(elem.MouseButton1Up)
-                                                    firesignal(elem.Activated)
-                                                end
-                                                if elem.Parent and elem.Parent:IsA("GuiButton") then
-                                                    firesignal(elem.Parent.MouseButton1Click)
-                                                    firesignal(elem.Parent.MouseButton1Down)
-                                                    firesignal(elem.Parent.MouseButton1Up)
-                                                    firesignal(elem.Parent.Activated)
-                                                end
-                                            end
-                                        end)
-
-                                        -- 2. getconnections
-                                        pcall(function()
-                                            if type(getconnections) == "function" then
-                                                local btn = elem:IsA("GuiButton") and elem or (elem.Parent and elem.Parent:IsA("GuiButton") and elem.Parent)
-                                                if btn then
-                                                    for _, c in ipairs(getconnections(btn.MouseButton1Click)) do c:Fire() end
-                                                    for _, c in ipairs(getconnections(btn.MouseButton1Down)) do c:Fire() end
-                                                    for _, c in ipairs(getconnections(btn.MouseButton1Up)) do c:Fire() end
-                                                    for _, c in ipairs(getconnections(btn.Activated)) do c:Fire() end
-                                                end
-                                            end
-                                        end)
-
-                                        -- 3. VirtualInputManager (по обоим координатам: с Inset и без, с предварительным Move)
-                                        pcall(function()
-                                            local vim = game:GetService("VirtualInputManager")
-                                            if vim then
-                                                local targetElem = elem:IsA("GuiObject") and elem or elem.Parent
-                                                local center = targetElem.AbsolutePosition + (targetElem.AbsoluteSize * 0.5)
-                                                local inset = game:GetService("GuiService"):GetGuiInset()
-
-                                                vim:SendMouseMoveEvent(center.X, center.Y, game)
-                                                vim:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 1)
-                                                task.wait(0.04)
-                                                vim:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 1)
-
-                                                vim:SendMouseMoveEvent(center.X + inset.X, center.Y + inset.Y, game)
-                                                vim:SendMouseButtonEvent(center.X + inset.X, center.Y + inset.Y, 0, true, game, 1)
-                                                task.wait(0.04)
-                                                vim:SendMouseButtonEvent(center.X + inset.X, center.Y + inset.Y, 0, false, game, 1)
-                                            end
-                                        end)
-
-                                        -- 4. VirtualUser
-                                        pcall(function()
-                                            local vu = game:GetService("VirtualUser")
-                                            if vu then
-                                                local targetElem = elem:IsA("GuiObject") and elem or elem.Parent
-                                                local center = targetElem.AbsolutePosition + (targetElem.AbsoluteSize * 0.5)
-                                                vu:CaptureController()
-                                                vu:ClickButton1(Vector2.new(center.X, center.Y))
-                                            end
-                                        end)
-
-                                        -- 5. Прямой вызов Remote подтверждения
-                                        pcall(function()
-                                            local rep = game:GetService("ReplicatedStorage")
-                                            local events = rep:FindFirstChild("Events")
-                                            if events then
-                                                local pCmd = events:FindFirstChild("PlanterCommand")
-                                                if pCmd then
-                                                    pCmd:FireServer({ Type = "ConfirmHarvest" })
-                                                    pCmd:FireServer({ Type = "Harvest", Confirm = true })
-                                                    pCmd:FireServer({ Type = "HarvestPlanter", Confirm = true })
-                                                end
-                                            end
-                                        end)
-
-                                        return true
+            table.sort(candidates,function(a,b)
+                local aLow,bLow=a.level<a.min,b.level<b.min
+                if aLow~=bLow then return aLow end
+                if a.priority~=b.priority then return a.priority<b.priority end
+                return a.level<b.level
+            end)
+            for _=1,3 do
+                if #active>=3 then break end
+                local planted=false
+                for _,candidate in ipairs(candidates) do
+                    local key=candidate.key
+                    local count=0
+                    for _,p in ipairs(active) do if table.find(ATLAS_PLANTER_INFO[key],p.field) then count+=1 end end
+                    if count==0 or (count==1 and candidate.level<candidate.min) then
+                        local best,bestField,bestScore=nil,nil,-1
+                        for _,field in ipairs(ATLAS_PLANTER_INFO[key]) do
+                            if not (n.blacklistedfields and n.blacklistedfields[field]) and (n.ignorefielddeg or n[key.."lastfield"]~=field) then
+                                for name,data in pairs(ATLAS_PLANTER_INFO.planters) do
+                                    if n.allowedplanters and n.allowedplanters[name] and inventory[name] and not occupied(name,field) then
+                                        local score=(data.NectarTypes[key] or 0)+(data.GrowthFields[field] or 0)
+                                        if score>bestScore then best,bestField,bestScore=name,field,score end
                                     end
                                 end
                             end
                         end
+                        if best and plant(best,bestField) then planted=true; break end
                     end
+                end
+                if not planted then break end
+            end
+        elseif method=="Manual" or method=="Cycles" then
+            local slots=method=="Manual" and cfg.manual or cycle
+            for i=1,3 do
+                local slot=slots["planter"..i]
+                if slot and (method~="Manual" or slot.plant) then
+                    local field=slot.field or slot.field1
+                    if method=="Manual" then
+                        local fields={}
+                        for j=1,4 do if slot["field"..j] and slot["field"..j]~="None" then fields[#fields+1]=slot["field"..j] end end
+                        local last=table.find(fields,slot.lastfield)
+                        field=fields[last and last%#fields+1 or 1]
+                    end
+                    if field and plant(slot.planter,field) then cfg.cycles.started=method=="Cycles" or cfg.cycles.started end
                 end
             end
         end
-    end
-    return false
+        if saveNow then saveNow() end
+        planterState.status="Ready · "..#active.."/3 planters"
+        return harvested
+    end)
+    planterState.busy=false
+    if not ok then planterState.status="Planters: "..tostring(changed); log("Planters",planterState.status); return false end
+    return changed
 end
 
--- Фоновый наблюдатель за диалогом сбора плантатора (подтверждает Yes если окно появилось на экране)
-task.spawn(function()
-    while true do
-        if not alive() then return end
-        if CONFIG.AUTO_HARVEST_PLANTERS ~= false then
-            pcall(confirmPlanterHarvestModal)
-        end
-        task.wait(2)
+local function atlasPlanterFarmField()
+    local cfg=atlasPlanterCfg()
+    if not cfg.enabled then return nil end
+    if (cfg.method=="Manual" and cfg.manual.farmfield) or (cfg.method=="Nectar" and cfg.nectar.farmfield) then
+        local first=findMyActivePlanters()[1]
+        return first and first.field
     end
-end)
-
-function managePlanters()
-    if CONFIG.AUTO_HARVEST_PLANTERS == false then return false end
-    local rep = game:GetService("ReplicatedStorage")
-    local pCmd = rep:FindFirstChild("Events") and rep.Events:FindFirstChild("PlanterCommand")
-    local repPkg = rep:FindFirstChild("Events") and rep.Events:FindFirstChild("PlanterPackage")
-    local activePlanters = findMyActivePlanters()
-    local activeTypes = {}
-    local harvestedAny = false
-
-    -- 1. Сбор созревших плантаторов
-    for _, info in ipairs(activePlanters) do
-        activeTypes[info.type] = true
-        local pCfg = CONFIG.PLANTERS_CONFIG and CONFIG.PLANTERS_CONFIG[info.type]
-        local isEnabled = pCfg and (pCfg.enabled == true)
-        local targetPct = (pCfg and tonumber(pCfg.percent)) or 100
-
-        local shouldHarvest = isEnabled and (info.percent >= targetPct and info.percent > 0)
-
-        if shouldHarvest then
-            harvestedAny = true
-            local pPos = worldPos(info.model)
-            local fieldName = info.field
-            if not fieldName or fieldName == "Unknown Field" then
-                if pPos then
-                    fieldName = getFieldForPos(pPos, 45) or detectField(info.model) or "Unknown Field"
-                end
-            end
-            info.field = fieldName
-            log("Плантатор", string.format("🪴 Плантатор %s на поле %s готов к сбору (%.1f%%, порог %d%%)! Собираю урожай...", info.type, info.field, info.percent, targetPct))
-            notifyAllWebhooks("Сбор плантатора!", string.format("Плантатор %s на поле %s собран!", info.type, info.field), "00f5a0")
-
-            -- ШАГ 0: Летим в упор к плантатору
-            local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if root and pPos then
-                local targetG = getGroundPos(pPos)
-                moveRootToPosition(root, targetG, 6)
-                setFlightNoclip(false)
-                if (root.Position - pPos).Magnitude > 6 then
-                    root.CFrame = CFrame.new(targetG)
-                end
-                task.wait(0.2)
-            end
-
-            -- ШАГ 1: Нажимаем E (VirtualInputManager + ProximityPrompt)
-            for _, prompt in ipairs(info.model:GetDescendants()) do
-                if prompt:IsA("ProximityPrompt") then
-                    pcall(function()
-                        prompt.HoldDuration = 0
-                        prompt.RequiresLineOfSight = false
-                        prompt.MaxActivationDistance = 999
-                    end)
-                    -- fireproximityprompt (самый надежный)
-                    if type(fireproximityprompt) == "function" then
-                        pcall(fireproximityprompt, prompt, 0, true)
-                        pcall(fireproximityprompt, prompt)
-                    end
-                    -- getconnections
-                    pcall(function()
-                        if type(getconnections) == "function" then
-                            for _, conn in ipairs(getconnections(prompt.Triggered)) do
-                                conn:Fire()
-                            end
-                            for _, conn in ipairs(getconnections(prompt.TriggerEnded)) do
-                                conn:Fire()
-                            end
-                        end
-                    end)
-                    -- InputHoldBegin/End
-                    pcall(function()
-                        prompt:InputHoldBegin()
-                        task.wait(0.06)
-                        prompt:InputHoldEnd()
-                    end)
-                end
-            end
-
-            -- Метод Atlas BSS: нажатие наэкранной кнопки ActivateButton
-            local pg = player:FindFirstChild("PlayerGui")
-            local scrGui = pg and pg:FindFirstChild("ScreenGui")
-            local actBtn = scrGui and scrGui:FindFirstChild("ActivateButton")
-            if actBtn and actBtn.Visible and actBtn.Position.Y.Offset >= 0 then
-                pcall(function()
-                    if type(firesignal) == "function" then
-                        firesignal(actBtn.MouseButton1Click)
-                        firesignal(actBtn.Activated)
-                    end
-                end)
-            end
-
-            -- VIM E key (имитация нажатия E рядом с плантатором)
-            pcall(function()
-                local vim = game:GetService("VirtualInputManager")
-                if vim then
-                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                    task.wait(0.1)
-                    vim:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-                end
-            end)
-            task.wait(0.1)
-
-            -- Метод Atlas BSS: прямой вызов RemoteEvent PlanterModelCollect с ActorID
-            local actorID = nil
-            local lpTable = getLocalPlantersTable()
-            if lpTable then
-                local pTypes = getPlanterDisplayNames()
-                for _, lp in pairs(lpTable) do
-                    if lp.IsMine then
-                        local dName = (pTypes and lp.Type and pTypes[lp.Type] and pTypes[lp.Type].DisplayName) or lp.DisplayName or lp.Type
-                        if (dName and string.lower(tostring(dName)) == string.lower(tostring(info.type)))
-                           or lp.Model == info.model
-                           or (lp.Position and pPos and (lp.Position - pPos).Magnitude < 6) then
-                            actorID = lp.ActorID
-                            break
-                        end
-                    end
-                end
-                if not actorID then
-                    for _, lp in pairs(lpTable) do
-                        if lp.IsMine and lp.ActorID then
-                            if lp.Model == info.model or (lp.Position and pPos and (lp.Position - pPos).Magnitude < 10) then
-                                actorID = lp.ActorID
-                                break
-                            end
-                        end
-                    end
-                end
-            end
-
-            local repEvents = rep:FindFirstChild("Events")
-            if repEvents then
-                local collectRemote = repEvents:FindFirstChild("PlanterModelCollect")
-                if collectRemote then
-                    if actorID then
-                        log("Плантатор", string.format("⚡ [Atlas] Вызов PlanterModelCollect с ActorID: %s", tostring(actorID)))
-                        pcall(function() collectRemote:FireServer(actorID) end)
-                    end
-                    pcall(function() collectRemote:FireServer(info.model) end)
-                end
-            end
-
-            -- FireServer (на случай если промпт активировал серверное событие)
-            if pCmd then
-                pcall(function()
-                    pCmd:FireServer({ Type = "Harvest", Planter = info.model, Confirm = true })
-                    pCmd:FireServer({ Type = "Harvest", PlanterBox = info.model, Confirm = true })
-                    pCmd:FireServer({ Type = "HarvestPlanter", Planter = info.model, Confirm = true })
-                end)
-            end
-            if repPkg then
-                pcall(function()
-                    repPkg:FireServer({ Type = "Harvest", Planter = info.model, Confirm = true })
-                    repPkg:FireServer({ Type = "HarvestPlanter", Planter = info.model, Confirm = true })
-                end)
-            end
-
-            -- ШАГ 2: Ждём и подтверждаем "Yes" в диалоге сбора плантатора
-            for attempt = 1, 25 do
-                task.wait(0.1)
-                if confirmPlanterHarvestModal() then
-                    log("Плантатор", "✅ Нажали [Yes] в диалоге сбора плантатора!")
-                    break
-                end
-                -- Повторно жмем E / ActivateButton / PlanterModelCollect если диалог не появился
-                if attempt % 5 == 0 then
-                    if actBtn and actBtn.Visible and actBtn.Position.Y.Offset >= 0 and type(firesignal) == "function" then
-                        pcall(firesignal, actBtn.MouseButton1Click)
-                        pcall(firesignal, actBtn.Activated)
-                    end
-                    if actorID and repEvents and repEvents:FindFirstChild("PlanterModelCollect") then
-                        pcall(function() repEvents.PlanterModelCollect:FireServer(actorID) end)
-                    end
-                    pcall(function()
-                        local vim = game:GetService("VirtualInputManager")
-                        if vim then
-                            vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                            task.wait(0.08)
-                            vim:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-                        end
-                    end)
-                    for _, prompt in ipairs(info.model:GetDescendants()) do
-                        if prompt:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-                            pcall(fireproximityprompt, prompt, 0, true)
-                        end
-                    end
-                end
-            end
-            task.wait(0.3)
-
-            -- ШАГ 3: Определяем поле, на котором стоял плантатор, и БЕГАЕМ по нему 10 секунд!
-            LOOT_REPORT_STATS.planters = (LOOT_REPORT_STATS.planters or 0) + 1
-
-            -- Определяем центр поля для сбора токенов
-            local fieldZone = getActiveFlowerZone(pPos)
-            if not fieldZone and info.field and info.field ~= "Unknown Field" then
-                fieldZone = getFieldPart(info.field)
-            end
-            local fieldAnchorPos = (fieldZone and fieldZone.Position) or pPos
-
-            log("Плантатор", string.format("🏃 Бегаю по полю %s 10 секунд, собираю выпавшие токены!", info.field or "?"))
-            collectTokensFor(10, function() return not alive() end, fieldAnchorPos)
-            activeTypes[info.type] = false
-            task.wait(0.5)
-        end
-    end
-
-    -- 2. Авто-посадка: ТОЛЬКО если был произведен сбор плантатора (harvestedAny == true)!
-    -- НЕ летаем по полям сажать плантаторы при обычной проверке!
-    if harvestedAny and CONFIG.PLANTERS_CONFIG then
-        for pType, pCfg in pairs(CONFIG.PLANTERS_CONFIG) do
-            if pCfg and pCfg.enabled == true and not activeTypes[pType] and pCfg.field and pCfg.field ~= "" then
-                local fieldPart = getFieldPart(pCfg.field)
-                local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-                if fieldPart and root and alive() then
-                    local targetPos = getGroundPos(fieldPart.Position)
-                    log("Плантатор", string.format("🌱 Плантатор %s только что собран! Сажаю заново на поле %s...", pType, pCfg.field))
-                    moveRootToPosition(root, targetPos, 4)
-                    task.wait(0.5)
-
-                    if pCmd then
-                        pcall(function()
-                            pCmd:FireServer({ Type = "Plant", Planter = pType, Field = pCfg.field })
-                            pCmd:FireServer({ Type = "Plant", Name = pType, Field = pCfg.field })
-                        end)
-                    end
-                    if repPkg then
-                        pcall(function()
-                            repPkg:FireServer({ Type = "Plant", PlanterType = pType, Field = pCfg.field })
-                        end)
-                    end
-                    local actCmd = rep:FindFirstChild("Events") and rep.Events:FindFirstChild("PlayerActivesCommand")
-                    if actCmd then
-                        pcall(function() actCmd:FireServer({ Name = pType }) end)
-                    end
-                    task.wait(0.8)
-                    activeTypes[pType] = true
-                end
-            end
-        end
-    end
-    return harvestedAny
 end
-harvestMaturePlanters = managePlanters
 
 function findEligiblePuffshrooms()
     local results = {}
@@ -4544,6 +4132,54 @@ function isVisitedServer(jobId)
     return visitedServersSet[norm] == true
 end
 
+-- Checked servers are separate from attempted/failed teleports.
+do
+    local key="BSS_CHECKED_"..tostring(player.UserId)
+    local file="bss_checked_"..tostring(player.UserId)..".json"
+    local state={ids={},cycle=1,last=nil}
+    local seen={}
+    pcall(function()
+        local saved=_G[key]
+        if type(saved)~="table" and HAS_FS then
+            local ok,raw=pcall(readfile,file)
+            if ok then saved=HttpService:JSONDecode(raw) end
+        end
+        if type(saved)=="table" and type(saved.ids)=="table" then
+            state.cycle=math.max(1,tonumber(saved.cycle) or 1)
+            state.last=normalizeJobId(saved.last)
+            for _,id in ipairs(saved.ids) do
+                id=normalizeJobId(id)
+                if id~="" and not seen[id] and #state.ids<1000 then seen[id]=true; state.ids[#state.ids+1]=id end
+            end
+        end
+    end)
+    local function save()
+        _G[key]=state
+        if HAS_FS then pcall(function() writefile(file,HttpService:JSONEncode(state)) end) end
+    end
+    local function clearHistory()
+        recentVisitedServers={}; visitedServersSet={}
+        _G[visitedGlobalKey]=recentVisitedServers
+        if HAS_FS then pcall(function() writefile(VISITED_SERVERS_FILE,"[]") end) end
+    end
+    function recordServerCheck(jobId)
+        local id=normalizeJobId(jobId)
+        if id=="" then return #state.ids end
+        if #state.ids>=1000 then
+            if id==state.last then return 1000 end
+            state.ids={}; seen={}; state.cycle+=1
+            clearHistory()
+        end
+        if not seen[id] then
+            seen[id]=true; state.ids[#state.ids+1]=id; state.last=id
+            if #state.ids==1000 then clearHistory() end
+            save()
+        end
+        return #state.ids
+    end
+    function getServerScanProgress() return #state.ids,state.cycle end
+end
+
 -- Добавляем текущий сервер в список посещенных навсегда
 pcall(function() addVisitedServer(game.JobId) end)
 
@@ -4840,10 +4476,46 @@ function handleTeleportFailure(reason)
 end
 
 -- Автоматический обход Ошибки 2 (Connection Failed / Reconnect) и дисконнектов
+local disconnectCloseRequested=false
+local function closeDisconnectedClient(code,message)
+    if disconnectCloseRequested then return end
+    disconnectCloseRequested=true
+    recoverySuspended=true
+    if recoveryThread then pcall(task.cancel,recoveryThread); recoveryThread=nil end
+    cancelRareTween()
+    isConvertingHoney=false
+    if Hopper and Hopper.Mode then pcall(function() Hopper.Mode:Stop() end) end
+    flushSettings()
+    local text=tostring(os.time()).." "..tostring(code or 0).." "..tostring(game.PlaceId).." "..tostring(message or ""):gsub("[\r\n]+"," ")
+    if type(writefile)=="function" then
+        pcall(writefile,"autorejoin_disconnect_"..tostring(player.UserId)..".txt",text)
+    end
+    task.spawn(function()
+        if not alive() then return end
+        -- Current client only; never terminate all Roblox processes.
+        local ok,err=pcall(function() game:Shutdown() end)
+        if not ok then
+            warn("[BSS Hopper] Real blocked client shutdown: "..tostring(err)..". Disconnect marker sent to AutoRejoin.")
+        end
+    end)
+end
+
 local lastErrorBypass = 0
 function checkAndBypassError()
-    if not alive() or recoveryThread or os.clock()<nextRecoveryAt or recoveryAttempts>=MAX_REJOIN_TRIES then return end
-    if os.clock() - lastErrorBypass < 2 then return end
+    if not alive() or disconnectCloseRequested then return end
+    if CONFIG.CLOSE_ON_DISCONNECT then
+        local nativeCode,nativeMessage
+        pcall(function()
+            local service=game:GetService("GuiService")
+            nativeMessage=tostring(service:GetErrorMessage())
+            nativeCode=tonumber(string.match(nativeMessage,"[Cc]ode:%s*(%d+)")) or service:GetErrorCode().Value
+        end)
+        if nativeCode and nativeCode>=256 and nativeCode<512 then
+            closeDisconnectedClient(nativeCode,nativeMessage); return
+        end
+    end
+    if not CONFIG.CLOSE_ON_DISCONNECT and (recoveryThread or os.clock()<nextRecoveryAt or recoveryAttempts>=MAX_REJOIN_TRIES) then return end
+    if not CONFIG.CLOSE_ON_DISCONNECT and os.clock() - lastErrorBypass < 2 then return end
 
     local promptGui = nil
     pcall(function()
@@ -4865,6 +4537,10 @@ function checkAndBypassError()
     end
 
     local code = tonumber(string.match(fullText,"[Cc]ode:%s*(%d+)"))
+    if not code then pcall(function() code=game:GetService("GuiService"):GetErrorCode().Value end) end
+    if CONFIG.CLOSE_ON_DISCONNECT and ((code and code>=256 and code<512) or string.find(fullText,"Disconnected",1,true)) then
+        closeDisconnectedClient(code,fullText); return
+    end
     -- Retry connection failures; leave bans, kicks and access denials to the user.
     if code and not ({[2]=true,[3]=true,[256]=true,[260]=true,[261]=true,[262]=true,[266]=true,[277]=true,[279]=true})[code] then return end
     local isError2 = code ~= nil or string.find(fullText, "Error Code: 2")
@@ -4899,7 +4575,7 @@ pcall(function()
     local GuiService = game:GetService("GuiService")
     trackConn(GuiService.ErrorMessageChanged:Connect(function()
         if not alive() then return end
-        task.wait(0.5)
+        task.wait(0.05)
         pcall(checkAndBypassError)
     end))
 end)
@@ -4908,7 +4584,7 @@ task.spawn(function()
     while true do
         if not alive() then return end
         pcall(checkAndBypassError)
-        task.wait(1)
+        task.wait(0.25)
     end
 end)
 
@@ -4927,6 +4603,9 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
     pcall(function() game:GetService("RunService"):Set3dRenderingEnabled(true) end)
 
     local code = tonumber(string.match(tostring(msg or ""),"[Cc]ode:%s*(%d+)"))
+    if CONFIG.CLOSE_ON_DISCONNECT and code==279 then
+        closeDisconnectedClient(code,msg); return
+    end
     log("TP", "TeleportInitFailed: " .. tostring(result) .. " (" .. tostring(msg) .. ")")
     if code and RETRYABLE_TELEPORT_CODES[code] then
         task.spawn(rejoinRetry, code); return
@@ -4947,9 +4626,7 @@ safeConnect(player, "OnTeleport", function(state)
 end, "OnTeleport")
 
 safeConnect(game, "Close", function()
-    flushSettings(); markTeleport(nil)
-    if CONFIG.ENABLE_BYPASS then bypassNotify() end
-    pcall(function() TeleportService:Teleport(CONFIG.PLACE_ID, player) end)
+    flushSettings()
 end, "game.Close")
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -6006,16 +5683,232 @@ function getBackpackPollen()
     return best
 end
 
+local atlasConvertCfg
+do
+local ATLAS_CONVERT_DEFAULTS = {
+		convertHoney = true,
+		convertHoneyAt = 100,
+		convertHiveBalloon = false,
+		convertHiveBalloonAt = 30,
+		waitBeforeConverting = false,
+		timeToWait = 15,
+		standInPrecise = true,
+		standInPreciseAt = 75,
+		coconut = false,
+		coconutAt = 85,
+		autoHoneyMask = false,
+		defaultMask = "Diamond Mask",
+		instantToggle = false,
+		instantType = false,
+		festivegift = false,
+		convertField = false,
+		resetWhenConverting = false,
+		alwaysConvertBalloon = false,
+		convert6xBubbleBloat = false,
+		useEnzymesBalloon = false,
+	}
+local convertState={fullSince=nil,busy=false,nextTry=0,status="Ready",items={},buffs={},buffObjects={},buffScan=-10,buffRead=-10}
+atlasConvertCfg = function()
+    if type(CONFIG.ATLAS_CONVERT)~="table" then CONFIG.ATLAS_CONVERT={} end
+    for key,value in pairs(ATLAS_CONVERT_DEFAULTS) do if CONFIG.ATLAS_CONVERT[key]==nil then CONFIG.ATLAS_CONVERT[key]=value end end
+    return CONFIG.ATLAS_CONVERT
+end
+atlasConvertCfg()
+local function atlasConvertBuffs()
+    local now=os.clock()
+    if now-convertState.buffRead<0.5 then return convertState.buffs end
+    convertState.buffRead=now
+    local wanted={['8083443467']='balloon',['5144723635']='bloat',['2652424740']='festive'}
+    if now-convertState.buffScan>3 then
+        convertState.buffScan=now; convertState.buffObjects={}
+        local pg=player:FindFirstChild("PlayerGui")
+        if pg then
+            for _,obj in ipairs(pg:GetDescendants()) do
+                if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+                    local key=wanted[string.match(obj.Image,"%d+")]
+                    local bar=obj.Parent and obj.Parent:FindFirstChild("Bar")
+                    if key and bar then convertState.buffObjects[key]=bar end
+                end
+            end
+        end
+    end
+    local values={}
+    for key,bar in pairs(convertState.buffObjects) do if bar.Parent then values[key]=bar.Size.Y.Scale end end
+    convertState.buffs=values
+    return values
+end
+local function getAtlasHiveBalloon()
+    local spawn=player:FindFirstChild("SpawnPos")
+    local pos=spawn and spawn.Value and spawn.Value.Position
+    local folder=Workspace:FindFirstChild("Balloons")
+    folder=folder and folder:FindFirstChild("HiveBalloons")
+    if not folder or not pos then return nil end
+    for _,balloon in ipairs(folder:GetChildren()) do
+        local root=balloon:FindFirstChild("BalloonRoot")
+        if root and math.abs(root.Position.X-pos.X)<1 then return balloon end
+    end
+end
+local function atlasUseItem(name,cooldown)
+    if os.clock()-(convertState.items[name] or -1000)<(cooldown or 30) then return false end
+    local rep=game:GetService("ReplicatedStorage")
+    local ok,stats=pcall(function() return require(rep.ClientStatCache).Get() end)
+    if not ok or not stats.Eggs or (tonumber(stats.Eggs[name]) or 0)<=0 then return false end
+    local remote=rep:FindFirstChild("Events") and rep.Events:FindFirstChild("PlayerActivesCommand")
+    if not remote then return false end
+    convertState.items[name]=os.clock(); remote:FireServer({Name=name}); return true
+end
+local function atlasEquipMask(name)
+    local remote=game:GetService("ReplicatedStorage"):FindFirstChild("Events")
+    remote=remote and remote:FindFirstChild("ItemPackageEvent")
+    if remote then remote:FireServer("Equip",{Type=name,Category="Accessory"}) end
+end
+local function atlasConvertDecision(info,cfg,balloon,buffs,now)
+    local full=info and info.max and info.max>0 and (info.ratio or 0)*100>=(tonumber(cfg.convertHoneyAt) or 100)
+    local bag=cfg.convertHoney and full and not buffs.festive
+    local balloonDue=cfg.convertHiveBalloon and balloon and
+        (((buffs.balloon or 0)*60<=(tonumber(cfg.convertHiveBalloonAt) or 30))
+         or (full and (cfg.alwaysConvertBalloon or (cfg.convert6xBubbleBloat and (buffs.bloat or 0)>0.8))))
+    if full then convertState.fullSince=convertState.fullSince or now else convertState.fullSince=nil end
+    if bag and cfg.waitBeforeConverting and now-(convertState.fullSince or now)<(tonumber(cfg.timeToWait) or 15) then bag=false end
+    return bag or balloonDue or false,balloonDue or false
+end
 function isBackpackFull()
-    local info = getBackpackPollen()
-    if not info or not info.max or info.max <= 0 then return false end
-    if not info.current or info.current <= 0 then return false end
-    local threshold = tonumber(CONFIG.BACKPACK_FILL_THRESHOLD) or 0.95
-    return info.current >= info.max or info.ratio >= threshold
+    if convertState.busy then return true end
+    if os.clock()<convertState.nextTry then return false end
+    local cfg=atlasConvertCfg()
+    local char=player.Character; local root=char and char:FindFirstChild("HumanoidRootPart")
+    if cfg.convertField and (not root or not getFieldForPos(root.Position,0)) then return false end
+    return atlasConvertDecision(getBackpackPollen(),cfg,getAtlasHiveBalloon(),atlasConvertBuffs(),os.clock())
+end
+local function atlasHoneyButton()
+    local pg=player:FindFirstChild("PlayerGui")
+    local ui=pg and pg:FindFirstChild("ScreenGui")
+    local button=ui and ui:FindFirstChild("ActivateButton",true)
+    local text=""
+    if button then
+        if button:IsA("TextButton") then text=button.Text end
+        for _,obj in ipairs(button:GetDescendants()) do
+            if obj:IsA("TextLabel") or obj:IsA("TextButton") then text=text.." "..obj.Text end
+        end
+    end
+    return button,string.lower(text)
+end
+local function atlasToggleHoney(slot)
+    local _,text=atlasHoneyButton()
+    if string.find(text,"stop making",1,true) then return true end
+    local rep=game:GetService("ReplicatedStorage")
+    local platform=slot.platform
+    local hive=slot.hiveRef and slot.hiveRef.Value
+    local reference=hive and hive:FindFirstChild("Platform")
+    if reference and reference:IsA("ObjectValue") then platform=reference.Value end
+    local ok=pcall(function() require(rep.Activatables.Hives).ButtonEffect(player,platform) end)
+    return ok
+end
+local function atlasConvertToy(name)
+    if os.clock()-(convertState.items[name] or -1000)<60 then return false end
+    local folder=Workspace:FindFirstChild("Toys")
+    local toy=folder and folder:FindFirstChild(name)
+    if not toy then return false end
+    local pos=worldPos(toy); local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not root or not pos then return false end
+    moveRootToPosition(root,getGroundPos(pos),12)
+    if (root.Position-pos).Magnitude>25 then return false end
+    local events=game:GetService("ReplicatedStorage").Events
+    local remote=events:FindFirstChild("ToyEvent")
+    if not remote then return false end
+    convertState.items[name]=os.clock(); remote:FireServer(name); task.wait(1); return true
+end
+function makeHoney()
+    if convertState.busy or os.clock()<convertState.nextTry then return false end
+    local cfg=atlasConvertCfg()
+    local should,balloonDue=atlasConvertDecision(getBackpackPollen(),cfg,getAtlasHiveBalloon(),atlasConvertBuffs(),os.clock())
+    if not should then return true end
+    convertState.busy=true; isConvertingHoney=true
+    local maskChanged=false
+    local ok,result=pcall(function()
+        cancelRareTween(); stopAutoDig(); setLeftMouseHeld(false)
+        local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        local hum=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+        if not root or not hum then return false end
+        local info=getBackpackPollen()
+        if cfg.coconut and info and info.ratio*100>=(tonumber(cfg.coconutAt) or 85) then atlasUseItem("Coconut",10) end
+        if cfg.standInPrecise and info and info.ratio*100>=(tonumber(cfg.standInPreciseAt) or 75) then
+            local particles=Workspace:FindFirstChild("Particles")
+            if particles then
+                for _,obj in ipairs(particles:GetChildren()) do
+                    if string.find(string.lower(obj.Name),"precis",1,true) then
+                        local pos=worldPos(obj)
+                        if pos and (pos-root.Position).Magnitude<40 then hum:MoveTo(pos); task.wait(1); break end
+                    end
+                end
+            end
+        end
+        if cfg.instantToggle and type(cfg.instantType)=="table" and not balloonDue then
+            if cfg.instantType["Micro Converter"] and atlasUseItem("Micro-Converter",2) then task.wait(1) end
+            info=getBackpackPollen()
+            if info and info.current<=0 then return true end
+            if cfg.instantType["Ticket Converters"] then
+                for _,name in ipairs({"Instant Converter A","Instant Converter B","Instant Converter C"}) do
+                    if atlasConvertToy(name) then break end
+                end
+            end
+            if cfg.instantType["Honey Wreath"] then atlasConvertToy("Honey Wreath") end
+        end
+        if not hasOwnHive() and not claimHive() then return false end
+        if cfg.resetWhenConverting then
+            hum.Health=0
+            local respawn=player.CharacterAdded:Wait()
+            root=respawn:WaitForChild("HumanoidRootPart",10)
+            if not root then return false end
+        elseif cfg.instantToggle and type(cfg.instantType)=="table" and cfg.instantType.Whirligig then
+            if atlasUseItem("Whirligig",180) then task.wait(1) end
+        end
+        local slot=myClaimedHiveSlot or findAssignedHiveSlot()
+        if not slot or not slot.pos then return false end
+        if balloonDue and cfg.autoHoneyMask then atlasEquipMask("Honey Mask"); maskChanged=true end
+        moveRootToPosition(root,slot.pos+Vector3.new(0,3,0),15)
+        if not root.Parent or (root.Position-slot.pos).Magnitude>18 then return false end
+        setFlightNoclip(false)
+        if balloonDue and cfg.useEnzymesBalloon then atlasUseItem("Enzymes",600) end
+        local start,lastProgress,lastValue,lastPress=os.clock(),os.clock(),math.huge,-100
+        while alive() and root.Parent and os.clock()-start<math.max(60,tonumber(CONFIG.HONEY_MAX_WAIT) or 180) do
+            info=getBackpackPollen()
+            local balloon=getAtlasHiveBalloon()
+            if info and info.current<=0 and (not balloonDue or not balloon) then return true end
+            if info and info.current<lastValue then lastProgress=os.clock(); lastValue=info.current end
+            if cfg.festivegift and os.clock()-(convertState.items.festive or -100)>20 then
+                local folder=Workspace:FindFirstChild("Collectibles")
+                if folder then
+                    for _,token in ipairs(folder:GetChildren()) do
+                        local decal=token:FindFirstChild("FrontDecal")
+                        local pos=worldPos(token)
+                        if decal and string.match(decal.Texture,"%d+")=="2652424740" and pos and (pos-slot.pos).Magnitude<25 then
+                            convertState.items.festive=os.clock()
+                            moveRootToPosition(root,pos,2)
+                            task.wait(0.2)
+                            moveRootToPosition(root,slot.pos+Vector3.new(0,3,0),3)
+                            break
+                        end
+                    end
+                end
+            end
+            local _,text=atlasHoneyButton()
+            if not string.find(text,"stop making",1,true) and os.clock()-lastPress>=5 then
+                lastPress=os.clock(); atlasToggleHoney(slot)
+            end
+            if os.clock()-lastProgress>30 and not balloon then return false end
+            task.wait(0.5)
+        end
+        return false
+    end)
+    if maskChanged then pcall(atlasEquipMask,cfg.defaultMask or "Diamond Mask") end
+    convertState.busy=false; isConvertingHoney=false
+    convertState.nextTry=os.clock()+(ok and result and 2 or 10)
+    convertState.status=ok and result and "Converted" or "Conversion incomplete"
+    if not ok then log("Convert",tostring(result)) end
+    return ok and result
 end
 
-local useSprinklerBuilder
-local collectTokensFor
 
 function triggerMakeHoneyAction(prompt)
     if prompt and prompt.Parent then
@@ -6071,214 +5964,7 @@ function triggerMakeHoneyAction(prompt)
     end)
 end
 
-function makeHoney()
-    local char = player.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not root or not hum or hum.Health <= 0 then return false end
-
-    -- Если пыльцы нет вообще (0), не разгружаемся
-    local info = getBackpackPollen()
-    if not info or not info.current or info.current <= 0 then
-        return true
-    end
-
-    -- Если улей еще не был занят на этом сервере — сначала занимаем СВОЙ улей!
-    if not hasOwnHive() then
-        log("Honey", "Свой улей еще не занят. Сначала занимаю свободный улей...")
-        claimHive()
-    end
-
-    local mySlot = myClaimedHiveSlot or findAssignedHiveSlot()
-    local hivePos = (mySlot and mySlot.pos) or myClaimedHivePos
-
-    if not hivePos then
-        log("Honey", "Свой улей не найден, повторная попытка захвата...")
-        if claimHive() then
-            mySlot = myClaimedHiveSlot or findAssignedHiveSlot()
-            hivePos = (mySlot and mySlot.pos) or myClaimedHivePos
-        end
-    end
-
-    if not hivePos then
-        log("Honey", "Ошибка: не удалось определить свой улей на этом сервере")
-        return false
-    end
-
-    isConvertingHoney = true
-
-    -- Немедленно останавливаем копание и сбор токенов, чтобы не перебивали полет
-    stopAutoDig()
-    tokenCollectorBusy = false
-    patrolTarget = nil
-
-    log("Honey", string.format("Рюкзак полон! Лечу строго в СВОЙ улей (%.1f, %.1f, %.1f)...", hivePos.X, hivePos.Y, hivePos.Z))
-    -- Подлетаем прямо к платформе СВОЕГО улья
-    moveRootToPosition(root, hivePos + Vector3.new(0, 3.5, 0), 10)
-
-    -- Отключаем ноклип и встаем ровно на платформу СВОЕГО улья
-    setFlightNoclip(false)
-    pcall(function()
-        root.CFrame = CFrame.new(hivePos + Vector3.new(0, 3.2, 0))
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-        hum:ChangeState(Enum.HumanoidStateType.Landed)
-        hum:ChangeState(Enum.HumanoidStateType.Running)
-    end)
-    task.wait(0.2)
-
-    -- Ищем Prompt "Make Honey" СТРОГО на модели СВОЕГО улья или в пределах 14 стадс от нашей платформы
-    local function findNearbyMakeHoneyPrompt()
-        local myModel = mySlot and mySlot.model
-        if myModel then
-            for _, d in ipairs(myModel:GetDescendants()) do
-                if d:IsA("ProximityPrompt") then
-                    local act = string.lower(tostring(d.ActionText or ""))
-                    local objT = string.lower(tostring(d.ObjectText or ""))
-                    if string.find(act, "make", 1, true) or string.find(act, "honey", 1, true)
-                        or string.find(objT, "make", 1, true) or string.find(objT, "honey", 1, true) then
-                        return d
-                    end
-                end
-            end
-        end
-        for _, p in ipairs(Workspace:GetDescendants()) do
-            if p:IsA("ProximityPrompt") then
-                local pPos = promptWorldPos(p)
-                if pPos and (pPos - hivePos).Magnitude <= 14 then
-                    local act = string.lower(tostring(p.ActionText or ""))
-                    local objT = string.lower(tostring(p.ObjectText or ""))
-                    if string.find(act, "make", 1, true) or string.find(act, "honey", 1, true)
-                        or string.find(objT, "make", 1, true) or string.find(objT, "honey", 1, true) then
-                        return p
-                    end
-                end
-            end
-        end
-        return nil
-    end
-
-    local activePrompt = findNearbyMakeHoneyPrompt()
-
-    -- Постоянное включение и удержание Make Honey без отжатия до полной расконвертации
-    log("Honey", "Включаю Make Honey (постоянное удержание до 0 пыльцы)...")
-
-    local function engageMakeHoney()
-        activePrompt = activePrompt or findNearbyMakeHoneyPrompt()
-        if activePrompt and activePrompt.Parent then
-            pcall(function()
-                activePrompt.Enabled = true
-                activePrompt.RequiresLineOfSight = false
-                activePrompt.MaxActivationDistance = 9999
-                activePrompt.HoldDuration = 0
-            end)
-            if type(fireproximityprompt) == "function" then
-                pcall(fireproximityprompt, activePrompt, 0, true)
-                pcall(fireproximityprompt, activePrompt)
-            end
-            pcall(function()
-                activePrompt:InputHoldBegin()
-            end)
-        end
-        pcall(function()
-            local vim = game:GetService("VirtualInputManager")
-            if vim then
-                vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-            end
-        end)
-        pcall(function()
-            local vu = game:GetService("VirtualUser")
-            if vu then
-                vu:CaptureController()
-                vu:SetKeyDown("0x65")
-            end
-        end)
-        pcall(function()
-            local rep = game:GetService("ReplicatedStorage")
-            local ev = rep:FindFirstChild("Events")
-            if ev then
-                local cmd = ev:FindFirstChild("PlayerHiveCommand") or ev:FindFirstChild("MakeHoney")
-                if cmd and cmd:IsA("RemoteEvent") then
-                    cmd:FireServer("MakeHoney")
-                end
-            end
-        end)
-    end
-
-    local function releaseMakeHoney()
-        pcall(function()
-            local vim = game:GetService("VirtualInputManager")
-            if vim then
-                vim:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-            end
-        end)
-        pcall(function()
-            local vu = game:GetService("VirtualUser")
-            if vu then
-                vu:SetKeyUp("0x65")
-            end
-        end)
-        if activePrompt and activePrompt.Parent then
-            pcall(function()
-                activePrompt:InputHoldEnd()
-            end)
-        end
-    end
-
-    -- Первичная активация Make Honey
-    engageMakeHoney()
-
-    -- Ждём ПОЛНОЙ разгрузки рюкзака (пыльца -> 0), НЕ отжимая Make Honey!
-    local maxWait = tonumber(CONFIG.HONEY_MAX_WAIT) or 120
-    local t0 = os.clock()
-    local lastEngageAt = os.clock()
-
-    while alive() and (os.clock() - t0 < maxWait) do
-        -- Плавное удержание персонажа на улье (БЕЗ дерганья и постоянного CFrame-телепорта)
-        pcall(function()
-            local curPos = root.Position
-            local dist = (curPos - hivePos).Magnitude
-            if dist > 8 then
-                hum:MoveTo(hivePos + Vector3.new(0, 3.2, 0))
-            else
-                root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
-            end
-        end)
-
-        -- Каждые 0.4 сек повторно укрепляем удержание (InputHoldBegin + KeyDown)
-        if os.clock() - lastEngageAt >= 0.4 then
-            lastEngageAt = os.clock()
-            engageMakeHoney()
-        end
-
-        local currentInfo = getBackpackPollen()
-        if currentInfo then
-            -- Полная разгрузка: пыльцы 0 (или менее 1% от объема)
-            if currentInfo.current <= 0 or currentInfo.ratio <= 0.01 then
-                releaseMakeHoney()
-                isConvertingHoney = false
-                log("Honey", string.format("Рюкзак ПОЛНОСТЬЮ разгружен (0 / %d)! Отжимаю Make Honey и возвращаюсь к фарму.", currentInfo.max))
-                task.wait(0.3)
-                return true
-            end
-        else
-            if os.clock() - t0 > 15 then
-                releaseMakeHoney()
-                isConvertingHoney = false
-                log("Honey", "Индикатор пыльцы пуст, разгрузка завершена")
-                return true
-            end
-        end
-
-        task.wait(0.1)
-    end
-
-    -- В случае таймаута отпускаем
-    releaseMakeHoney()
-    isConvertingHoney = false
-    log("Honey", "Разгрузка завершена по таймауту")
-    return true
-end
+end -- Convert module scope
 
 local TOKEN_P1 = {
     "ticket", "glitter", "glue", "extract", "star jelly", "magic bean", "bean",
@@ -6323,7 +6009,7 @@ TOKEN_REGISTRY = {
 }
 
 local FAST_RARE_OPTIONS = {
-    {"Sticker","Sticker"}, {"Gold Egg","1471849394"}, {"Diamond Egg","1471850677"},
+    {"Tickets","1674871631"}, {"Sticker","Sticker"}, {"Gold Egg","1471849394"}, {"Diamond Egg","1471850677"},
     {"Mythic Egg","4520739302"}, {"Gifted Gold Egg","1987255318"},
     {"Gifted Diamond Egg","1987257040"}, {"Gifted Mythic Egg","6134473023"},
     {"Star Egg","2007771339"}, {"Gingerbread Bear","6077173317"},
@@ -6574,54 +6260,6 @@ function isAbilityToken(low)
         or string.find(n, "combo", 1, true)
 end
 
-function tokenPriority(name)
-    local low = string.lower(tostring(name or ""))
-    -- Token Link (🔗) — СВЕРХПРИОРИТЕТ 0 (мгновенно пылесосит всё поле!)
-    if string.find(low, "token link", 1, true) or string.find(low, "tokenlink", 1, true) or (string.find(low, "link", 1, true) and not string.find(low, "blink", 1, true)) then
-        return 0
-    end
-
-    -- Игнорирование Treat токенов (печенья)
-    if CONFIG.IGNORE_TREAT_TOKENS and string.find(low, "treat", 1, true)
-        and not string.find(low, "star", 1, true)
-        and not string.find(low, "atomic", 1, true)
-        and not string.find(low, "heat", 1, true) then
-        return 999
-    end
-
-    local pMap = CONFIG.TOKEN_PRIORITIES
-
-    -- 1. Пользовательские приоритеты из настроек
-    if pMap and type(pMap) == "table" then
-        for _, def in ipairs(TOKEN_REGISTRY) do
-            local userPrio = pMap[def.id]
-            local prio = (userPrio ~= nil) and userPrio or def.defaultPrio
-            for _, kw in ipairs(def.keywords) do
-                if string.find(low, kw, 1, true) then
-                    if prio == 0 then return (def.id == "token_link" and 0 or 999) end
-                    return prio -- 1, 2 или 3
-                end
-            end
-        end
-    end
-
-    -- 2. Стандартный fallback
-    if isHoneyToken(low) then return 99 end
-    for _, w in ipairs(TOKEN_P1) do
-        if string.find(low, w, 1, true) then return 1 end
-    end
-    for _, w in ipairs(TOKEN_P2) do
-        if string.find(low, w, 1, true) then return 2 end
-    end
-    if isAbilityToken(low) then return 3 end
-
-    -- Если токен со спрута не распознан точно, но это не мед и не абилка — считаем его редким лутом (P1)!
-    if low ~= "token" and low ~= "cframe" and low ~= "part" and low ~= "" then
-        return 1
-    end
-    return 3
-end
-
 function resolveTokenName(obj)
     if not obj then return "token" end
     local cached = TOKEN_NAME_CACHE[obj]
@@ -6714,49 +6352,135 @@ function resolveTokenName(obj)
     return result
 end
 
-function getTokenPriorityForObj(obj)
-    if not obj then return 3 end
-    local cached = TOKEN_PRIO_CACHE[obj]
-    if cached ~= nil then return cached end
-
-    if isTokenLink(obj) then
-        TOKEN_PRIO_CACHE[obj] = 0
-        return 0
+local ATLAS_TOKEN_PRIORITY = {
+			autofarm = {
+				["2319083910"] = true,
+				["1674871631"] = true,
+				["5877939956"] = true,
+				["2000457501"] = true,
+				["1104415222"] = true,
+				["1472425802"] = true,
+				["1472580249"] = true,
+				["1472532912"] = true,
+				["2032949183"] = true,
+				["1472491940"] = true,
+				["1489734171"] = true,
+				["1837410537"] = true,
+				["2652364563"] = true,
+				["2652424740"] = true,
+				["6077288982"] = true,
+			},
+			duped = { ["2000457501"] = true, ["1104415222"] = true, ["6077288982"] = true },
+			sprout = {
+				["1471848094"] = true,
+				["1471849394"] = true,
+				["1471850677"] = true,
+				["4520739302"] = true,
+				["1987253833"] = true,
+				["1987257040"] = true,
+				["1987255318"] = true,
+				["6134473023"] = true,
+				["8277780065"] = true,
+				["8277781666"] = true,
+				["8277783113"] = true,
+				["8310376128"] = true,
+				["2319943273"] = true,
+				["2495935291"] = true,
+				["2495936060"] = true,
+				["4483267595"] = true,
+				["4483236276"] = true,
+				["3030569073"] = true,
+				["2028603146"] = true,
+				["2545746569"] = true,
+				["2529092020"] = true,
+				["2504978518"] = true,
+				["2584584968"] = true,
+				["2542899798"] = true,
+				["8054996680"] = true,
+				["3027672238"] = true,
+				["6299503651"] = true,
+				["2306224708"] = true,
+				["1674871631"] = true,
+			},
+		}
+local ATLAS_BUFF_ICONS = {
+					["Blue Boost"] = "1442863423",
+					["Red Boost"] = "1442859163",
+					Haste = "65867881",
+					Focus = "1629649299",
+					["Baby Love"] = "1472256444",
+					Melody = "253828517",
+					["Inflate Balloon"] = "8083436978",
+					["Surprise Party"] = "8083943936",
+					["Fuzz Bombs"] = "4889322534",
+					["Pollen Haze"] = "4889470194",
+					["Target Practice"] = "8173559749",
+					Inferno = "4519549299",
+					["Flame Fuel"] = "4528208186",
+					["Summon Frog"] = "4528414666",
+					Triangulate = "4519523935",
+					["Pollen Mark"] = "2499540966",
+					["Honey Mark"] = "2499514197",
+					["Mark Surge"] = "4528379338",
+					["Festive Gift"] = "1874564120",
+					Tornado = "3582519526",
+				}
+local ATLAS_TREAT_ICONS = {
+					Snowflake = "6087969886",
+					["Gingerbread Bear"] = "6077173317",
+					["Sunflower Seed"] = "1952682401",
+					Strawberry = "1952679735",
+					Pineapple = "1952681305",
+					Blueberry = "1952680613",
+					Coconut = "1952681863",
+					Neonberry = "6087992633",
+					Bitterberry = "6087985073",
+					Honey = "1952683491",
+				}
+-- Atlas selects priority by icon ID and context, not by guessed item names.
+local atlasTokenMeta = setmetatable({}, {__mode="k"})
+local atlasLootContext = false
+local ATLAS_PRIORITY_OPTIONS = {}
+for name,id in pairs(ATLAS_BUFF_ICONS) do ATLAS_PRIORITY_OPTIONS[#ATLAS_PRIORITY_OPTIONS+1]={name=name,id=id,buff=true} end
+for name,id in pairs(ATLAS_TREAT_ICONS) do ATLAS_PRIORITY_OPTIONS[#ATLAS_PRIORITY_OPTIONS+1]={name=name,id=id,treat=true} end
+local function atlasTokenInfo(obj)
+    local info=atlasTokenMeta[obj]
+    if info and (info.complete or os.clock()-info.at<0.5) then return info end
+    info={ids={},at=os.clock(),rainbow=obj:FindFirstChild("Spots")~=nil or obj:FindFirstChild("Rainbow")~=nil}
+    for _,decal in ipairs(getObjDecals(obj)) do
+        local id=string.match(tostring(decal.Texture or ""),"%d+")
+        if id then info.ids[#info.ids+1]=id end
     end
-
-    local name = resolveTokenName(obj)
-    local lowName = string.lower(tostring(name or ""))
-    if CONFIG.IGNORE_TREAT_TOKENS and string.find(lowName, "treat", 1, true)
-        and not string.find(lowName, "star", 1, true)
-        and not string.find(lowName, "atomic", 1, true)
-        and not string.find(lowName, "heat", 1, true) then
-        TOKEN_PRIO_CACHE[obj] = 999
-        return 999
-    end
-
-    -- 1. Метод Atlas BSS: проверка спец-эффектов редкости (Spots, Rainbow, Sparkles)
-    if obj:FindFirstChild("Spots") or obj:FindFirstChild("Rainbow") or obj:FindFirstChild("Sparkles")
-        or obj:FindFirstChildWhichIsA("Sparkles")
-        or (obj:IsA("Model") and (obj:FindFirstChild("Spots", true) or obj:FindFirstChild("Rainbow", true) or obj:FindFirstChild("Sparkles", true))) then
-        TOKEN_PRIO_CACHE[obj] = 1
-        return 1
-    end
-
-    -- 2. Метод Atlas BSS: проверка декалей токена по ID базы редких предметов
-    local decals = getObjDecals(obj)
-    for _, d in ipairs(decals) do
-        local tex = tostring(d.Texture or "")
-        local id = string.match(tex, "%d+")
-        if id and ATLAS_PRIORITY_SPROUT_IDS[id] then
-            TOKEN_PRIO_CACHE[obj] = 1
-            return 1
+    info.complete=#info.ids>0
+    atlasTokenMeta[obj]=info
+    return info
+end
+local function atlasSelectedPriority(id,loot)
+    local selected=CONFIG.ATLAS_PRIORITY_TOKENS or {}
+    for _,option in ipairs(ATLAS_PRIORITY_OPTIONS) do
+        if option.id==id then
+            if loot and (option.name=="Neonberry" or option.name=="Bitterberry" or option.buff) then
+                return ATLAS_TOKEN_PRIORITY.sprout[id]==true
+            end
+            if selected[id]~=nil then return selected[id]==true end
+            return (loot and ATLAS_TOKEN_PRIORITY.sprout[id] or ATLAS_TOKEN_PRIORITY.autofarm[id])==true
         end
     end
-
-    local name = resolveTokenName(obj)
-    local prio = tokenPriority(name)
-    TOKEN_PRIO_CACHE[obj] = prio
-    return prio
+    if loot then return ATLAS_TOKEN_PRIORITY.sprout[id]==true end
+    return ATLAS_TOKEN_PRIORITY.autofarm[id]==true
+end
+function getTokenPriorityForObj(obj)
+    if not obj then return 3 end
+    local info=atlasTokenInfo(obj)
+    for _,id in ipairs(info.ids) do
+        if id=="1629547638" then return 0 end -- Atlas keeps Token Link separate.
+        if (CONFIG.IGNORE_HONEY_TOKENS or atlasLootContext) and (id=="1472135114" or id=="2028574353") then return 999 end
+    end
+    if info.rainbow then return 1 end
+    for _,id in ipairs(info.ids) do
+        if atlasSelectedPriority(id,atlasLootContext) then return 1 end
+    end
+    return 3
 end
 
 local TOKEN_FOLDERS = { "Collectibles", "Tokens", "Drops" }
@@ -7088,7 +6812,9 @@ local function isFastRare(obj)
     for _, id in ipairs(meta.ids) do if selected[id]~=false then return true end end
     return false
 end
-collectTokensFor = function(maxSeconds, stopFn, fieldAnchor)
+collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
+    atlasLootContext = lootMode ~= false
+    TOKEN_CACHE_AT = 0
     collectorTokenGen = collectorTokenGen + 1
     local myGen = collectorTokenGen
     tokenCollectorBusy = true
@@ -7764,7 +7490,7 @@ function Searcher:Start()
                 continue
             end
             local ok, err = pcall(function()
-                s.serversChecked += 1
+                s.serversChecked = recordServerCheck(game.JobId)
                 local sprout = (CONFIG.CHECK_SPROUTS ~= false) and findAnySprout() or nil
 
                 if CONFIG.CHECK_PUFFSHROOMS then
@@ -8334,7 +8060,7 @@ function Looter:Start()
         while true do
             if not alive() then return end
             local ok, err = pcall(function()
-                s.serversChecked += 1
+                s.serversChecked = recordServerCheck(game.JobId)
 
                 -- 1. Если на сервере есть росток — ЛУТАЕМ ЕГО, ЗАБЫВАЯ ПРО ОЧЕРЕДЬ!
                 local activeSprout = (CONFIG.CHECK_SPROUTS ~= false) and findLootableSprout() or nil
@@ -8400,6 +8126,7 @@ function Looter:Start()
                 end
 
                 -- 5. ТЕПЕРЬ ВСПОМИНАЕМ ПРО ОЧЕРЕДЬ (ростков на этом сервере нет, лут собран):
+                if CONFIG.AUTO_HARVEST_PLANTERS then pcall(managePlanters) end
                 local taskData, skipReason = nil, nil
                 if CONFIG.CHECK_VICIOUS ~= false then
                     taskData, skipReason = self:fetchNextVicious()
@@ -8530,7 +8257,7 @@ function Looter:Start()
                 end
 
                 -- Ожидание задач от ищущих (опрос очереди) или фарм на выбранном поле
-                local fallbackField = CONFIG.FALLBACK_FARM_FIELD
+                local fallbackField = atlasPlanterFarmField() or CONFIG.FALLBACK_FARM_FIELD
                 local canFallbackFarm = fallbackField and fallbackField ~= "" and fallbackField ~= "None"
 
                 -- ПРОВЕРКА: Если на сервере есть росток прямо перед уходом на запасное поле — собираем его!
@@ -8586,7 +8313,7 @@ function Looter:Start()
                                 if (CONFIG.CHECK_VICIOUS ~= false) and findVicious() then return true end
                                 if isBackpackFull() then return true end
                                 return false
-                            end, safeGround)
+                            end, safeGround, false)
 
                             local foundSprout = (CONFIG.CHECK_SPROUTS ~= false) and findAnySprout() or nil
                             if foundSprout then
@@ -8659,6 +8386,8 @@ task.spawn(function()
         panel.Visible=instance ~= nil and Hopper.currentKey == "looter" and instance.thread ~= nil
         if panel.Visible then
             local lines={"LOCAL QUEUE",tostring(instance.stats.currentStatus or ""),""}
+            local checked=getServerScanProgress()
+            table.insert(lines,2,string.format("Servers checked: %d / 1000",checked))
             local ok,data=pcall(function() return apiGet("/hud") end)
             if ok and data and data.queue then
                 local shown = 0
@@ -8719,7 +8448,7 @@ function Solo:Start()
         while true do
             if not alive() then return end
             local ok, err = pcall(function()
-                s.serversChecked += 1
+                s.serversChecked = recordServerCheck(game.JobId)
 
                 -- Сброс данных улья прошлого сервера
                 myClaimedHiveSlot = nil
@@ -8742,7 +8471,7 @@ function Solo:Start()
 
                 -- Авто-сбор созревших плантаторов на сервере
                 if CONFIG.AUTO_HARVEST_PLANTERS ~= false then
-                    pcall(harvestMaturePlanters)
+                    pcall(managePlanters)
                 end
 
                 -- Комплексная проверка целей: Vicious, Росток, Грибы, Windy Bee, Метеоры
@@ -8758,6 +8487,16 @@ function Solo:Start()
 
                 -- Если целей нет — улей не ставим, переходим на другой сервер мгновенно!
                 if not vicious and not sprout and not puffRoot and not windy and not meteors then
+                    local farmField=atlasPlanterFarmField()
+                    local zone=farmField and getFieldPart(farmField)
+                    local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+                    if zone and root then
+                        s.currentStatus="Planter field · "..farmField
+                        if not hasOwnHive() then ensureHiveClaimed() end
+                        if (root.Position-zone.Position).Magnitude>50 then moveRootToPosition(root,getGroundPos(zone.Position),12) end
+                        collectTokensFor(2,function() return not alive() or isBackpackFull() end,zone.Position,false)
+                        return
+                    end
                     s.hops += 1
                     s.currentStatus = "Телепортируюсь на новый сервер..."
                     task.wait(0.02)
@@ -9053,6 +8792,8 @@ local showPage
 local setWindow
 local C
 local gui
+local planterEngineLabel
+local checkedServersLabel
 local farmFieldText
 local updateFieldPickerUI
 
@@ -9329,7 +9070,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.3",
+    Text = "v2.5",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -9773,7 +9514,7 @@ local function makeBtn(parent, text, icon, col, order, onClick)
             Parent = row,
         })
     end
-    new("TextLabel", {
+    local buttonLabel = new("TextLabel", {
         Size = UDim2.new(0, 0, 1, 0),
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundTransparency = 1,
@@ -9784,6 +9525,9 @@ local function makeBtn(parent, text, icon, col, order, onClick)
         Parent = row,
     })
 
+    b:GetPropertyChangedSignal("Text"):Connect(function()
+        if b.Text ~= "" then buttonLabel.Text=b.Text; b.Text="" end
+    end)
     b.MouseEnter:Connect(function()
         TweenService:Create(b, TweenInfo.new(0.12), { BackgroundColor3 = col and col:Lerp(Color3.new(1,1,1), 0.1) or C.cardHover }):Play()
     end)
@@ -9805,6 +9549,11 @@ local PAGE_HOME = new("Frame", {
     Parent = content,
 })
 new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = PAGE_HOME })
+checkedServersLabel=new("TextLabel",{Size=UDim2.new(1,0,0,32),BackgroundColor3=C.card,
+    BorderSizePixel=0,Text="Servers checked: 0 / 1000",TextColor3=C.accent,
+    Font=Enum.Font.GothamBold,TextSize=12,LayoutOrder=3,Parent=PAGE_HOME})
+round(checkedServersLabel,10)
+
 
 -- 1. Mode Cards
 section(PAGE_HOME, "Select Mode", 1)
@@ -10151,7 +9900,7 @@ makeToggle(PAGE_HOME, "Farm Puffshrooms", "Pop and collect puffshroom spores", C
     CONFIG.CHECK_PUFFSHROOMS = v; saveNow()
 end)
 makeToggle(PAGE_HOME, "Auto Harvest Planters", "Harvest full planters & auto replant", CONFIG.AUTO_HARVEST_PLANTERS, 36, function(v)
-    CONFIG.AUTO_HARVEST_PLANTERS = v; saveNow()
+    CONFIG.AUTO_HARVEST_PLANTERS = v; atlasPlanterCfg().enabled=v; saveNow()
 end)
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -10218,108 +9967,25 @@ for rIdx, rInfo in ipairs(sproutRarities) do
     end)
 end
 
-section(PAGE_SPROUTS, "Sprout Token Priorities", 20)
-new("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 26),
-    BackgroundTransparency = 1,
-    Text = "Cycle priority: [ P1: Top ] -> [ P2: Mid ] -> [ P3: Low ] -> [ OFF ].\nP1 = Top loot (burst collected), P2 = Medium, P3 = Low, OFF = Ignored.",
-    TextColor3 = C.dim,
-    Font = Enum.Font.Gotham,
-    TextSize = 9,
-    TextWrapped = true,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    LayoutOrder = 21,
-    Parent = PAGE_SPROUTS,
-})
-
-local tokensContainer = new("Frame", {
-    Size = UDim2.new(1, 0, 0, 0),
-    AutomaticSize = Enum.AutomaticSize.Y,
-    BackgroundTransparency = 1,
-    LayoutOrder = 22,
-    Parent = PAGE_SPROUTS,
-})
-new("UIListLayout", {
-    SortOrder = Enum.SortOrder.LayoutOrder,
-    Padding = UDim.new(0, 4),
-    Parent = tokensContainer,
-})
-
-local prioLabels = {
-    [1] = "[ P1: Top ]",
-    [2] = "[ P2: Mid ]",
-    [3] = "[ P3: Low ]",
-    [0] = "[ OFF ]",
-}
-local prioColors = {
-    [1] = Color3.fromRGB(255, 215, 0),
-    [2] = Color3.fromRGB(105, 190, 255),
-    [3] = Color3.fromRGB(175, 180, 195),
-    [0] = Color3.fromRGB(255, 85, 85),
-}
-local prioBgColors = {
-    [1] = Color3.fromRGB(48, 42, 24),
-    [2] = Color3.fromRGB(24, 38, 52),
-    [3] = Color3.fromRGB(28, 30, 40),
-    [0] = Color3.fromRGB(45, 20, 25),
-}
-
-CONFIG.TOKEN_PRIORITIES = CONFIG.TOKEN_PRIORITIES or {}
-
-for idx, item in ipairs(TOKEN_REGISTRY) do
-    local curPrio = CONFIG.TOKEN_PRIORITIES[item.id]
-    if curPrio == nil then curPrio = item.defaultPrio end
-
-    local row = new("Frame", {
-        Size = UDim2.new(1, 0, 0, 30),
-        BackgroundColor3 = C.card,
-        BorderSizePixel = 0,
-        LayoutOrder = idx,
-        Parent = tokensContainer,
-    })
-    round(row, 6)
-    stroke(row, C.border, 1)
-
-    new("TextLabel", {
-        Size = UDim2.new(1, -95, 1, 0),
-        Position = UDim2.new(0, 10, 0, 0),
-        BackgroundTransparency = 1,
-        Text = (item.icon or "✨") .. "  " .. item.name,
-        TextColor3 = C.text,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 10,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Center,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        Parent = row,
-    })
-
-    local pBtn = new("TextButton", {
-        Size = UDim2.new(0, 80, 0, 20),
-        Position = UDim2.new(1, -88, 0.5, -10),
-        BackgroundColor3 = prioBgColors[curPrio] or C.field,
-        Text = prioLabels[curPrio] or ("[ P" .. tostring(curPrio) .. " ]"),
-        TextColor3 = prioColors[curPrio] or C.text,
-        Font = Enum.Font.GothamBold,
-        TextSize = 9,
-        BorderSizePixel = 0,
-        AutoButtonColor = false,
-        Parent = row,
-    })
-    round(pBtn, 4)
-    local pBtnStroke = stroke(pBtn, prioColors[curPrio] or C.dim, 1)
-
-    pBtn.MouseButton1Click:Connect(function()
-        local nowP = CONFIG.TOKEN_PRIORITIES[item.id]
-        if nowP == nil then nowP = item.defaultPrio end
-        local nextP = (nowP == 1 and 2) or (nowP == 2 and 3) or (nowP == 3 and 0) or 1
-        CONFIG.TOKEN_PRIORITIES[item.id] = nextP
-        saveNow()
-        pBtn.Text = prioLabels[nextP] or ("[ P" .. tostring(nextP) .. " ]")
-        pBtn.TextColor3 = prioColors[nextP] or C.text
-        pBtn.BackgroundColor3 = prioBgColors[nextP] or C.field
-        pBtnStroke.Color = prioColors[nextP] or C.dim
-    end)
+section(PAGE_SPROUTS,"Priority Tokens · Atlas",20)
+makeToggle(PAGE_SPROUTS,"Ignore Honey Tokens","Skip honey coins",CONFIG.IGNORE_HONEY_TOKENS==true,21,function(value)
+    CONFIG.IGNORE_HONEY_TOKENS=value; saveNow()
+end)
+do
+    local list
+    makeBtn(PAGE_SPROUTS,"Priority Tokens · select items","+",C.card,22,function() list.Visible=not list.Visible end)
+    list=new("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,
+        BackgroundTransparency=1,Visible=false,LayoutOrder=23,Parent=PAGE_SPROUTS})
+    new("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,5),Parent=list})
+    table.sort(ATLAS_PRIORITY_OPTIONS,function(a,b) return a.name<b.name end)
+    for index,option in ipairs(ATLAS_PRIORITY_OPTIONS) do
+        local id=option.id
+        local selected=CONFIG.ATLAS_PRIORITY_TOKENS[id]
+        if selected==nil then selected=ATLAS_TOKEN_PRIORITY.autofarm[id]==true end
+        makeToggle(list,option.name,"Collect before ordinary tokens",selected,index,function(value)
+            CONFIG.ATLAS_PRIORITY_TOKENS[id]=value; TOKEN_CACHE_AT=0; saveNow()
+        end)
+    end
 end
 
 section(PAGE_SPROUTS, "Excavation & Tool", 40)
@@ -10333,6 +9999,54 @@ end)
 -- ══════════════════════════════════════════════════════════════════════
 --  TAB 3: PLANTERS & MOBS
 -- ══════════════════════════════════════════════════════════════════════
+section(PAGE_SPROUTS,"Convert · Atlas",50)
+do
+    local cfg=atlasConvertCfg()
+    local order=50
+    local function toggle(label,key,description)
+        order+=1
+        makeToggle(PAGE_SPROUTS,label,description,cfg[key]==true,order,function(value) cfg[key]=value; saveNow() end)
+    end
+    local function number(label,key,min,max)
+        order+=1
+        makeField(PAGE_SPROUTS,label,cfg[key],tostring(min),order,function(value)
+            local n=tonumber(value)
+            if n and n>=min and n<=max then cfg[key]=n; saveNow() end
+        end)
+    end
+    toggle("Convert Honey","convertHoney")
+    number("Convert Honey At (%)","convertHoneyAt",1,100)
+    toggle("Convert Hive Balloon","convertHiveBalloon")
+    number("Convert Balloon At","convertHiveBalloonAt",5,55)
+    toggle("Wait Before Converting","waitBeforeConverting")
+    number("Time To Wait (seconds)","timeToWait",1,60)
+    toggle("Stand In Precise Crosshair","standInPrecise")
+    number("Stand In Precise Crosshair At (%)","standInPreciseAt",1,100)
+    toggle("Use Coconut To Convert","coconut")
+    number("Use Coconut At (%)","coconutAt",1,100)
+    toggle("Instant Convert","instantToggle","Uses only the converters selected below")
+    if type(cfg.instantType)~="table" then cfg.instantType={} end
+    for _,name in ipairs({"Micro Converter","Ticket Converters","Whirligig","Honey Wreath"}) do
+        order+=1
+        makeToggle(PAGE_SPROUTS,name,nil,cfg.instantType[name]==true,order,function(value) cfg.instantType[name]=value; saveNow() end)
+    end
+    toggle("Auto Honey Mask For Balloon","autoHoneyMask")
+    local masks={"Demon Mask","Diamond Mask","Gummy Mask","Bubble Mask","Fire Mask"}
+    order+=1
+    local maskButton
+    maskButton=makeBtn(PAGE_SPROUTS,"Default Mask: "..cfg.defaultMask,"",C.card,order,function()
+        local current=table.find(masks,cfg.defaultMask) or 0
+        cfg.defaultMask=masks[current%#masks+1]
+        maskButton.Text="Default Mask: "..cfg.defaultMask; saveNow()
+    end)
+    toggle("Collect Festive Blessing","festivegift")
+    toggle("Convert Only When In Field","convertField")
+    toggle("Convert Balloon When Bag Full","alwaysConvertBalloon")
+    toggle("Convert Balloon At 6x Bubble Bloat","convert6xBubbleBloat")
+    toggle("Use Enzymes For Balloon","useEnzymesBalloon")
+    toggle("Reset When Converting","resetWhenConverting")
+end
+
 local PAGE_PLANTERS_MOBS = new("Frame", {
     Size = UDim2.new(1, 0, 0, 0),
     AutomaticSize = Enum.AutomaticSize.Y,
@@ -10342,15 +10056,121 @@ local PAGE_PLANTERS_MOBS = new("Frame", {
 })
 new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = PAGE_PLANTERS_MOBS })
 
-section(PAGE_PLANTERS_MOBS, "Planters", 1)
-makeToggle(PAGE_PLANTERS_MOBS, "Auto Harvest Planters", "Harvest ripe planters & auto replant seeds", CONFIG.AUTO_HARVEST_PLANTERS ~= false, 2, function(v)
-    CONFIG.AUTO_HARVEST_PLANTERS = v; saveNow()
-end)
-makeToggle(PAGE_PLANTERS_MOBS, "Show Planter Timers HUD", "Display floating planter timers on screen", CONFIG.SHOW_PLANTER_HUD ~= false, 3, function(v)
-    CONFIG.SHOW_PLANTER_HUD = v
-    if planterHudFrame then planterHudFrame.Visible = v end
-    saveNow()
-end)
+section(PAGE_PLANTERS_MOBS,"Planters · Atlas",1)
+planterEngineLabel=new("TextLabel",{Size=UDim2.new(1,0,0,30),BackgroundTransparency=1,
+    Text=planterState.status,TextColor3=C.dim,Font=Enum.Font.GothamBold,TextSize=11,LayoutOrder=6,Parent=PAGE_PLANTERS_MOBS})
+do
+    local cfg=atlasPlanterCfg()
+    local controls={}
+    local function group(parent,order)
+        local frame=new("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,
+            BackgroundTransparency=1,LayoutOrder=order,Parent=parent})
+        new("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,6),Parent=frame})
+        return frame
+    end
+    local function select(parent,label,options,value,order,changed)
+        local frame=group(parent,order)
+        local list
+        local button=makeBtn(frame,label..": "..tostring(value),"",C.card,1,function() list.Visible=not list.Visible end)
+        list=group(frame,2); list.Visible=false
+        for index,option in ipairs(options) do
+            makeBtn(list,option,"",C.field,index,function()
+                changed(option); button.Text=label..": "..option; list.Visible=false; saveNow()
+            end)
+        end
+    end
+    local function number(parent,label,table_,key,min,max,order)
+        local input=makeField(parent,label,table_[key],tostring(min),order,function(value)
+            local n=tonumber(value)
+            if n and n>=min and n<=max then table_[key]=n; saveNow() end
+        end)
+        controls[#controls+1]=function() input.Text=tostring(table_[key]) end
+    end
+    local function toggle(parent,label,table_,key,order)
+        local set=makeToggle(parent,label,nil,table_[key]==true,order,function(value) table_[key]=value; saveNow() end)
+        controls[#controls+1]=function() set(table_[key]==true) end
+    end
+    local function conditions(parent,settings,order)
+        toggle(parent,"Don't Harvest Smoking",settings,"ignoresmoking",order)
+        toggle(parent,"Harvest At Percentage",settings,"harvestatpercentage",order+1)
+        number(parent,"Harvest At (%)",settings,"harvestat",1,100,order+2)
+        toggle(parent,"Harvest After Time",settings,"harvestaftertime",order+3)
+        number(parent,"Time To Harvest (hours)",settings,"timetoharvest",1,24,order+4)
+    end
+    makeToggle(PAGE_PLANTERS_MOBS,"Auto Planters","Atlas harvesting and placement · up to 3 planters",cfg.enabled,2,function(value)
+        cfg.enabled=value; CONFIG.AUTO_HARVEST_PLANTERS=value; saveNow()
+    end)
+    local modes={}
+    select(PAGE_PLANTERS_MOBS,"Method",{"Manual","Nectar","Cycles"},cfg.method,3,function(value)
+        cfg.method=value
+        for name,frame in pairs(modes) do frame.Visible=name==value end
+    end)
+    for _,name in ipairs({"Manual","Nectar","Cycles"}) do
+        modes[name]=group(PAGE_PLANTERS_MOBS,4); modes[name].Visible=cfg.method==name
+    end
+    local planterNames={"None"}
+    for name in pairs(ATLAS_PLANTER_INFO) do if string.find(name,"Planter",1,true) then planterNames[#planterNames+1]=name end end
+    table.sort(planterNames)
+    local fields={"None"}; for _,field in ipairs(ALL_BSS_FIELDS) do fields[#fields+1]=field end
+    toggle(modes.Manual,"Farm In Field",cfg.manual,"farmfield",1)
+    for i=1,3 do
+        local slot=cfg.manual["planter"..i]
+        section(modes.Manual,"Planter "..i,i*20)
+        toggle(modes.Manual,"Auto Harvest",slot,"harvest",i*20+1)
+        toggle(modes.Manual,"Auto Plant",slot,"plant",i*20+2)
+        select(modes.Manual,"Planter",planterNames,slot.planter,i*20+3,function(value) slot.planter=value end)
+        for j=1,4 do
+            local key="field"..j
+            select(modes.Manual,"Field "..j,fields,slot[key],i*20+3+j,function(value) slot[key]=value end)
+        end
+        conditions(modes.Manual,slot,i*20+8)
+    end
+    local n=cfg.nectar
+    select(modes.Nectar,"Preset",{"Custom","Blue","Red","White"},n.preset,1,function(value)
+        n.preset=value
+        local orders={Blue={"comforting","motivating","satisfying","refreshing","invigorating"},
+            Red={"invigorating","refreshing","motivating","satisfying","comforting"},
+            White={"satisfying","motivating","refreshing","comforting","invigorating"}}
+        for i,key in ipairs(orders[value] or {}) do n[key]=true; n[key.."p"]=i; n[key.."min2"]=i<4 and 18 or i==4 and 15 or 10 end
+        for _,update in ipairs(controls) do update() end
+    end)
+    toggle(modes.Nectar,"Farm In Field",n,"farmfield",2)
+    toggle(modes.Nectar,"Ignore Field Degradation",n,"ignorefielddeg",3)
+    conditions(modes.Nectar,n,4)
+    if type(n.allowedplanters)~="table" then n.allowedplanters={} end
+    if type(n.blacklistedfields)~="table" then n.blacklistedfields={} end
+    local allowed=group(modes.Nectar,10); allowed.Visible=false
+    makeBtn(modes.Nectar,"Allowed Planters","+",C.card,9,function() allowed.Visible=not allowed.Visible end)
+    for i,name in ipairs(planterNames) do if name~="None" then toggle(allowed,name,n.allowedplanters,name,i) end end
+    local blocked=group(modes.Nectar,12); blocked.Visible=false
+    makeBtn(modes.Nectar,"Blocked Fields","+",C.card,11,function() blocked.Visible=not blocked.Visible end)
+    for i,field in ipairs(ALL_BSS_FIELDS) do toggle(blocked,field,n.blacklistedfields,field,i) end
+    for i,key in ipairs({"comforting","motivating","satisfying","refreshing","invigorating"}) do
+        section(modes.Nectar,key.." Nectar",20+i*4)
+        toggle(modes.Nectar,"Farm "..key,n,key,21+i*4)
+        number(modes.Nectar,"Priority (1 = first)",n,key.."p",1,5,22+i*4)
+        number(modes.Nectar,"Minimum (hours)",n,key.."min2",1,24,23+i*4)
+    end
+    local cycleFrames={}
+    select(modes.Cycles,"Edit Cycle",{"1","2","3","4","5"},"1",1,function(value)
+        for i,frame in ipairs(cycleFrames) do frame.Visible=i==tonumber(value) end
+    end)
+    for i=1,5 do
+        local cycle=cfg.cycles["cycle"..i]
+        local frame=group(modes.Cycles,2); frame.Visible=i==1; cycleFrames[i]=frame
+        for j=1,3 do
+            local slot=cycle["planter"..j]
+            select(frame,"Planter "..j,planterNames,slot.planter,j*2,function(value) slot.planter=value end)
+            select(frame,"Field "..j,fields,slot.field,j*2+1,function(value) slot.field=value end)
+        end
+        conditions(frame,cycle,10)
+    end
+    makeToggle(PAGE_PLANTERS_MOBS,"Show Planter Timers HUD",nil,CONFIG.SHOW_PLANTER_HUD~=false,5,function(value)
+        CONFIG.SHOW_PLANTER_HUD=value
+        if planterHudFrame then planterHudFrame.Visible=value end
+        saveNow()
+    end)
+end
 
 section(PAGE_PLANTERS_MOBS, "Bosses & Events", 10)
 makeToggle(PAGE_PLANTERS_MOBS, "Hunt Vicious Bee", "Defeat Vicious Bee whenever spawned", CONFIG.CHECK_VICIOUS ~= false, 11, function(v)
@@ -10533,6 +10353,9 @@ local fRepInterval = makeField(PAGE_SETTINGS, "Report Interval (minutes)", CONFI
 end)
 
 section(PAGE_SETTINGS, "Performance & Safety", 10)
+makeToggle(PAGE_SETTINGS,"Close Roblox On Disconnect","Close this client after an error; notify AutoRejoin",CONFIG.CLOSE_ON_DISCONNECT~=false,9,function(value)
+    CONFIG.CLOSE_ON_DISCONNECT=value; saveNow()
+end)
 makeToggle(PAGE_SETTINGS, "Potato Mode (Disable 3D Viewport)", "Eliminates 3D rendering to run 4+ accounts smoothly", CONFIG.POTATO_MODE == true, 10, function(v)
     applyPotatoMode(v); saveNow()
 end)
@@ -11839,6 +11662,17 @@ syncGuiWithConfig = function()
 end
 
 refresh = function()
+    if planterHudFrame and planterHudContent and CONFIG.SHOW_PLANTER_HUD~=false and not CONFIG.PLANTER_HUD_COLLAPSED
+        and os.clock()-(planterHudFrame:GetAttribute("RefreshedAt") or -10)>=3 then
+        planterHudFrame:SetAttribute("RefreshedAt",os.clock())
+        pcall(function() refreshPlanterHud(findMyActivePlanters()) end)
+    end
+    if checkedServersLabel then
+        local count,cycle=getServerScanProgress()
+        checkedServersLabel.Text=string.format("Servers checked: %d / 1000 · Cycle %d",count,cycle)
+    end
+
+    if planterEngineLabel then planterEngineLabel.Text=planterState.status end
     if teleportStatusLabel then teleportStatusLabel.Text="Teleport auto-start: "..teleportQueueStatus end
     for k, v in pairs(modeButtons) do
         local on = (k == lastMode and Hopper.Mode ~= nil)
