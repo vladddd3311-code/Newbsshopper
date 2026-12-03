@@ -158,36 +158,80 @@ end)
 ]==]
 
 local saveNow, applySettings
-
-function armTeleportPersistence()
-    if applySettings then pcall(applySettings) end
-    if saveNow then pcall(saveNow) end
-
-    local cfgPrefix = ""
-    pcall(function()
-        if CONFIG and SAVED_KEYS and HttpService then
-            local data = {}
-            for _, key in ipairs(SAVED_KEYS) do data[key] = CONFIG[key] end
-            if lastMode then data.LAST_ACTIVE_MODE = lastMode end
-            local json = HttpService:JSONEncode(data)
-            if json and json ~= "" then
-                cfgPrefix = "pcall(function() _G.BSS_HOPPER_PERSIST_CONFIG = [==[" .. json .. "]==] end)\n"
+local teleportSnapshot
+local teleportArmed = false
+local teleportQueueStatus = "Not armed"
+local function resolveTeleportQueue()
+    local env = _G
+    pcall(function() if type(getgenv)=="function" then env=getgenv() end end)
+    for _, scope in ipairs({env,_G}) do
+        for _, key in ipairs({"queue_on_teleport","queueonteleport"}) do
+            if type(scope[key])=="function" then return scope[key],key end
+        end
+        for _, key in ipairs({"syn","fluxus","executor"}) do
+            local provider=scope[key]
+            if type(provider)=="table" and type(provider.queue_on_teleport)=="function" then
+                return provider.queue_on_teleport,key..".queue_on_teleport"
             end
         end
-    end)
+    end
+    if type(queueOnTeleport)=="function" then return queueOnTeleport,"queue_on_teleport" end
+end
 
-    local payload = cfgPrefix .. [[task.wait(3); loadstring(game:HttpGet("https://raw.githubusercontent.com/vladddd3311-code/Newbsshopper/main/main.lua?t="..os.time()))()]]
-    local okQueue = false
-    if type(queueOnTeleport) == "function" then
-        local ok = pcall(queueOnTeleport, payload)
-        if ok then okQueue = true end
+function armTeleportPersistence()
+    if not teleportSnapshot then return false end
+    if saveNow then pcall(saveNow) end
+    local okSnapshot,json=pcall(teleportSnapshot)
+    if not okSnapshot then teleportQueueStatus="Config snapshot failed"; return false end
+    local userId=game:GetService("Players").LocalPlayer.UserId
+    local snapshotFile="bss_hopper_teleport_"..tostring(userId)..".json"
+    if type(writefile)=="function" then pcall(writefile,snapshotFile,json) end
+    if teleportArmed then return true end
+    local enqueue, provider=resolveTeleportQueue()
+    if not enqueue then
+        teleportQueueStatus="Executor has no queue_on_teleport"
+        warn("[BSS Hopper] "..teleportQueueStatus)
+        return false
     end
-    if bypassActive then
-        if Bypass.Queue then pcall(Bypass.Queue, Bypass, payload) end
-        if Bypass.Persist then pcall(Bypass.Persist, Bypass) end
-        if Bypass.ArmTeleport then pcall(Bypass.ArmTeleport, Bypass) end
+    local payload=string.format([==[
+task.spawn(function()
+    if not game:IsLoaded() then game.Loaded:Wait() end
+    local players=game:GetService("Players")
+    local me=players.LocalPlayer or players.PlayerAdded:Wait()
+    local marker=tostring(game.JobId)..":"..tostring(me.UserId)
+    if _G.BSS_HOPPER_TELEPORT_BOOT==marker then return end
+    _G.BSS_HOPPER_TELEPORT_BOOT=marker
+    local json=%q
+    if type(readfile)=="function" then
+        local ok,value=pcall(readfile,%q)
+        if ok and type(value)=="string" and #value>0 then json=value end
     end
-    return okQueue
+    _G.BSS_HOPPER_PERSIST_CONFIG=json
+    task.wait(3)
+    for attempt=1,4 do
+        local ok,source=pcall(function()
+            return game:HttpGet("https://raw.githubusercontent.com/vladddd3311-code/Newbsshopper/main/main.lua?t="..os.time().."&retry="..attempt)
+        end)
+        if ok and type(source)=="string" and #source>1000 then
+            local run,err=loadstring(source)
+            if run then
+                local started,problem=pcall(run)
+                if started then return end
+                warn("[BSS Hopper] Teleport startup: "..tostring(problem))
+                break
+            else warn("[BSS Hopper] Compile: "..tostring(err)) end
+        end
+        task.wait(attempt*2)
+    end
+    _G.BSS_HOPPER_TELEPORT_BOOT=nil
+    warn("[BSS Hopper] Auto-start failed; manual execution required")
+end)
+]==],json,snapshotFile)
+    local ok,err=pcall(enqueue,payload)
+    teleportArmed=ok
+    teleportQueueStatus=ok and ("Ready · "..provider) or ("Queue failed: "..tostring(err))
+    if not ok then warn("[BSS Hopper] "..teleportQueueStatus) end
+    return ok
 end
 
 -- Хуки перехвата на уровне игры (MetaMethod & Function Hooks)
@@ -514,6 +558,14 @@ local SAVED_KEYS = {
     "POTATO_MODE","TARGET_FPS","AUTO_POTATO_ON_SEARCHER","SEARCHER_BROADCAST_MODE","TELEGRAM_BOT_POLLING","ALERT_ULTRA_RARE_ITEMS",
 }
 
+teleportSnapshot = function()
+    local data = {}
+    for _, key in ipairs(SAVED_KEYS) do data[key] = CONFIG[key] end
+    data.LAST_ACTIVE_MODE = lastMode
+    data.MODE = lastMode
+    return HttpService:JSONEncode(data)
+end
+
 function applySavedData(data, source)
     if type(data) ~= "table" then return false end
     for _, key in ipairs(SAVED_KEYS) do
@@ -756,6 +808,14 @@ end
 
 -- Авто-загрузка конфига по нику при инжекте
 checkAutoLoadNickConfig()
+-- The live pre-teleport snapshot takes precedence over an older saved profile.
+pcall(function()
+    local snapshot=rawget(_G,"BSS_HOPPER_PERSIST_CONFIG")
+    if type(snapshot)=="string" and #snapshot>0 then
+        applySavedData(HttpService:JSONDecode(snapshot),"teleport snapshot")
+        _G.BSS_HOPPER_PERSIST_CONFIG=nil
+    end
+end)
 
 -- ══════════════════════════════════════════════════════════════════════
 --  СВЕРХ-ОПТИМИЗАЦИЯ (FPS BOOSTER & ОЧИСТКА ПАМЯТИ)
@@ -4861,6 +4921,7 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
     if result == Enum.TeleportResult.IsTeleporting then
         return
     end
+    teleportArmed=false
 
     isTeleportInProgress = false
     pcall(function() game:GetService("RunService"):Set3dRenderingEnabled(true) end)
@@ -4875,7 +4936,11 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
 end, "TeleportInitFailed")
 
 safeConnect(player, "OnTeleport", function(state)
+    if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
+        armTeleportPersistence()
+    end
     if state == Enum.TeleportState.Failed then
+        teleportArmed=false
         rememberFailure(nil)
         task.spawn(handleTeleportFailure, "OnTeleport Failed")
     end
@@ -9264,7 +9329,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.2",
+    Text = "v2.3",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10480,6 +10545,12 @@ end)
 makeToggle(PAGE_SETTINGS, "Super Optimizer (Boost FPS)", "Drastically reduces CPU & GPU load", CONFIG.SUPER_OPTIMIZE == true, 13, function(v)
     applySuperOptimization(v); applyAtlasGraphics(); saveNow()
 end)
+local teleportStatusLabel = new("TextLabel", {
+    Size=UDim2.new(1,0,0,36),BackgroundColor3=C.card,BorderSizePixel=0,
+    Text="Teleport auto-start: "..teleportQueueStatus,TextColor3=C.dim,
+    Font=Enum.Font.GothamBold,TextSize=11,LayoutOrder=120,Parent=PAGE_SETTINGS,
+})
+round(teleportStatusLabel,10)
 section(PAGE_SETTINGS, "Graphics · Atlas", 100)
 do
     local options = {
@@ -11768,6 +11839,7 @@ syncGuiWithConfig = function()
 end
 
 refresh = function()
+    if teleportStatusLabel then teleportStatusLabel.Text="Teleport auto-start: "..teleportQueueStatus end
     for k, v in pairs(modeButtons) do
         local on = (k == lastMode and Hopper.Mode ~= nil)
         v.bar.Visible = on
@@ -11860,6 +11932,7 @@ local function boot()
     if not Hopper.instances[startMode] then startMode = "searcher" end
     Hopper.SwitchMode(startMode, true)
     saveNow()
+    armTeleportPersistence()
 
     isOpen = true
     setWindow(true)
@@ -11893,4 +11966,5 @@ _G.BSS_Hopper = {
     Destroy = stopEverything,
     Config = CONFIG,
     Bypass = _G.ExtraHopBypass,
+    TeleportStatus = function() return teleportQueueStatus end,
 }
