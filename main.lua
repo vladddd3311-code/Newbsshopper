@@ -416,7 +416,7 @@ if OLD and type(OLD.Destroy) == "function" then pcall(OLD.Destroy) end
 
 local MY_TOKEN = {}
 _G.BSS_HOPPER_TOKEN = MY_TOKEN
-function alive() return rawget(_G, "BSS_HOPPER_TOKEN") == MY_TOKEN end
+local function alive() return rawget(_G, "BSS_HOPPER_TOKEN") == MY_TOKEN end
 
 local myConns = {}
 function trackConn(conn)
@@ -9001,19 +9001,19 @@ local old = PlayerGui:FindFirstChild("BssHopperGui")
 if old then old:Destroy() end
 
 C = {
-    bg = Color3.fromRGB(13, 16, 23),
-    panel = Color3.fromRGB(18, 22, 32),
-    sidebar = Color3.fromRGB(15, 18, 27),
-    card = Color3.fromRGB(24, 29, 42),
-    cardHover = Color3.fromRGB(30, 36, 52),
-    cardHi = Color3.fromRGB(20, 52, 40),
-    field = Color3.fromRGB(14, 17, 25),
-    border = Color3.fromRGB(36, 44, 64),
-    borderActive = Color3.fromRGB(34, 197, 94),
-    text = Color3.fromRGB(243, 244, 246),
-    dim = Color3.fromRGB(138, 148, 168),
-    accent = Color3.fromRGB(34, 197, 94),     -- #22c55e Emerald
-    accent2 = Color3.fromRGB(16, 185, 129),   -- #10b981 Emerald dark
+    bg = Color3.fromRGB(13, 15, 24),
+    panel = Color3.fromRGB(20, 23, 36),
+    sidebar = Color3.fromRGB(16, 19, 30),
+    card = Color3.fromRGB(25, 29, 44),
+    cardHover = Color3.fromRGB(33, 38, 57),
+    cardHi = Color3.fromRGB(39, 36, 65),
+    field = Color3.fromRGB(19, 22, 34),
+    border = Color3.fromRGB(48, 54, 76),
+    borderActive = Color3.fromRGB(166, 151, 247),
+    text = Color3.fromRGB(235, 238, 249),
+    dim = Color3.fromRGB(150, 160, 188),
+    accent = Color3.fromRGB(166, 151, 247),
+    accent2 = Color3.fromRGB(66, 57, 106),
     danger = Color3.fromRGB(239, 68, 68),     -- #ef4444 Red
     warn = Color3.fromRGB(245, 158, 11),      -- #f59e0b Amber
 }
@@ -9021,6 +9021,10 @@ C = {
 local function new(class, props)
     local o = Instance.new(class)
     for k, v in pairs(props or {}) do o[k] = v end
+    if class == "TextLabel" or class == "TextButton" or class == "TextBox" then
+        if o.Font == Enum.Font.Gotham then o.Font = Enum.Font.GothamMedium end
+        if not o.TextWrapped then o.TextTruncate = Enum.TextTruncate.AtEnd end
+    end
     return o
 end
 
@@ -9032,7 +9036,7 @@ local function stroke(o, c, t)
     return new("UIStroke", {
         Color = c or C.border,
         Thickness = t or 1,
-        Transparency = 0.2,
+        Transparency = 0.55,
         Parent = o,
     })
 end
@@ -9191,9 +9195,9 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 --  MAIN CLICK GUI WINDOW
 -- ══════════════════════════════════════════════════════════════════════
-local WIN_W, WIN_H = 760, 480
-local HEADER_H = 48
-local SIDEBAR_W = 150
+local WIN_W, WIN_H = 820, 540
+local HEADER_H = 60
+local SIDEBAR_W = 164
 
 local win = new("Frame", {
     Name = "MainWindow",
@@ -9206,8 +9210,12 @@ local win = new("Frame", {
     ClipsDescendants = true,
     Parent = gui,
 })
-round(win, 12)
+round(win, 18)
 stroke(win, C.border, 1.2)
+new("UIGradient", {
+    Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(24,27,43)),ColorSequenceKeypoint.new(1,C.bg)}),
+    Rotation=110, Parent=win,
+})
 
 -- HEADER
 local head = new("Frame", {
@@ -9240,10 +9248,10 @@ new("TextLabel", {
     Size = UDim2.new(0, 120, 1, 0),
     Position = UDim2.new(0, 40, 0, 0),
     BackgroundTransparency = 1,
-    Text = "BSS Hopper",
+    Text = "BSS HOPPER",
     TextColor3 = C.text,
     Font = Enum.Font.GothamBold,
-    TextSize = 15,
+    TextSize = 13,
     TextXAlignment = Enum.TextXAlignment.Left,
     Parent = head,
 })
@@ -9258,8 +9266,8 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.0",
-    TextColor3 = C.dim,
+    Text = "v2.1",
+    TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
     Parent = verBadge,
@@ -9420,7 +9428,7 @@ new("UIPadding", {
 new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 16),
     BackgroundTransparency = 1,
-    Text = "NAVIGATION",
+    Text = "WORKSPACE",
     TextColor3 = C.dim,
     Font = Enum.Font.GothamBold,
     TextSize = 9,
@@ -9482,13 +9490,12 @@ local function makeTab(icon, label, key)
     return b
 end
 
-makeTab("⌂", "Dashboard", "main")
-makeTab("🌱", "Sprouts", "sprouts")
-makeTab("🪴", "Planters & Mobs", "planters_mobs")
-makeTab("🏆", "Looted", "looted")
-makeTab("✈️", "Telegram", "telegram")
-makeTab("📁", "Configs", "configs")
-makeTab("⚙", "Settings", "settings")
+makeTab("D", "Dashboard", "main")
+makeTab("S", "Sprouts", "sprouts")
+makeTab("P", "Planters & Mobs", "planters_mobs")
+makeTab("L", "Looted", "looted")
+makeTab("C", "Configs", "configs")
+makeTab("G", "Settings", "settings")
 
 -- ══════════════════════════════════════════════════════════════════════
 --  CONTENT CONTAINER
@@ -9519,10 +9526,10 @@ local function section(parent, title, order)
     new("TextLabel", {
         Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
-        Text = string.upper(title),
-        TextColor3 = C.dim,
+        Text = title,
+        TextColor3 = C.accent,
         Font = Enum.Font.GothamBold,
-        TextSize = 9,
+        TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
         Parent = sec,
     })
@@ -9531,13 +9538,13 @@ end
 
 local function makeToggle(parent, label, desc, value, order, onChanged)
     local card = new("Frame", {
-        Size = UDim2.new(1, 0, 0, desc and 44 or 36),
+        Size = UDim2.new(1, 0, 0, desc and 48 or 38),
         BackgroundColor3 = C.card,
         BorderSizePixel = 0,
         LayoutOrder = order,
         Parent = parent,
     })
-    round(card, 8)
+    round(card, 11)
     stroke(card, C.border, 1)
 
     new("TextLabel", {
@@ -9547,7 +9554,7 @@ local function makeToggle(parent, label, desc, value, order, onChanged)
         Text = label,
         TextColor3 = C.text,
         Font = Enum.Font.GothamBold,
-        TextSize = 11,
+        TextSize = 12,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
         Parent = card,
@@ -9560,17 +9567,26 @@ local function makeToggle(parent, label, desc, value, order, onChanged)
             Text = desc,
             TextColor3 = C.dim,
             Font = Enum.Font.Gotham,
-            TextSize = 9,
+            TextSize = 10,
             TextXAlignment = Enum.TextXAlignment.Left,
             Parent = card,
         })
     end
 
     local state = (value == true)
+    card.BackgroundColor3=state and C.cardHi or C.card
+    local hoverTween
+    local function shade(color)
+        if hoverTween then hoverTween:Cancel() end
+        hoverTween=TweenService:Create(card,TweenInfo.new(0.16,Enum.EasingStyle.Quad),{BackgroundColor3=color})
+        hoverTween:Play()
+    end
+    card.MouseEnter:Connect(function() shade(C.cardHover) end)
+    card.MouseLeave:Connect(function() shade(state and C.cardHi or C.card) end)
     local switch = new("TextButton", {
-        Size = UDim2.new(0, 42, 0, 20),
-        Position = UDim2.new(1, -52, 0.5, -10),
-        BackgroundColor3 = state and C.accent or Color3.fromRGB(30, 36, 50),
+        Size = UDim2.new(0, 34, 0, 18),
+        Position = UDim2.new(1, -46, 0.5, -9),
+        BackgroundColor3 = state and C.accent or C.border,
         Text = "",
         AutoButtonColor = false,
         BorderSizePixel = 0,
@@ -9580,8 +9596,8 @@ local function makeToggle(parent, label, desc, value, order, onChanged)
     local switchStroke = stroke(switch, state and C.accent2 or C.border, 1)
 
     local circle = new("Frame", {
-        Size = UDim2.new(0, 14, 0, 14),
-        Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
+        Size = UDim2.new(0, 12, 0, 12),
+        Position = state and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6),
         BackgroundColor3 = Color3.fromRGB(255, 255, 255),
         BorderSizePixel = 0,
         Parent = switch,
@@ -9590,8 +9606,9 @@ local function makeToggle(parent, label, desc, value, order, onChanged)
 
     local function updateSwitch(s)
         state = s
-        local targetColor = state and C.accent or Color3.fromRGB(30, 36, 50)
-        local targetPos = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+        shade(state and C.cardHi or C.card)
+        local targetColor = state and C.accent or C.border
+        local targetPos = state and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6)
         local tw = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         TweenService:Create(switch, tw, { BackgroundColor3 = targetColor }):Play()
         TweenService:Create(circle, tw, { Position = targetPos }):Play()
