@@ -307,6 +307,9 @@ local CONFIG = {
     FARM_REGION = "center", -- center / left / right
     ANTI_LAG = true,
     SUPER_OPTIMIZE = false,
+    ATLAS_GRAPHICS = {},
+    FAST_RARE_TWEEN = false,
+    FAST_RARE_ITEMS = {},
     DISABLE_3D_RENDERING = false,
     AVOID_FRIENDS = true,
     ENABLE_AUTO_SPRINKLER = true, SPRINKLER_COUNT = 3,
@@ -457,6 +460,8 @@ function setLeftMouseHeld(shouldHold)
 end
 
 function stopEverything()
+    if cancelRareTween then pcall(cancelRareTween) end
+    if restoreAtlasGraphics then pcall(restoreAtlasGraphics) end
     pcall(function() setLeftMouseHeld(false) end)
     if type(Hopper) == "table" and Hopper.Mode then
         pcall(function() Hopper.Mode:Stop() end)
@@ -499,7 +504,7 @@ local SAVED_KEYS = {
     "PUFF_MIN_LEVEL_EPIC","PUFF_MIN_LEVEL_LEGENDARY","PUFF_MIN_LEVEL_MYTHIC",
     "WALK_SPEED_MULT","FLY_SPEED","JUMP_POWER","BACKPACK_FILL_THRESHOLD","HONEY_MAX_WAIT",
     "TOKEN_SCAN_INTERVAL","TOKEN_PATROL_TIME","FARM_REGION","ANTI_LAG","SUPER_OPTIMIZE","DISABLE_3D_RENDERING","AVOID_FRIENDS","SPRINKLER_KEYWORD","DIG_TOOL_KEYWORD",
-    "ENABLE_AUTO_SPRINKLER","SPRINKLER_COUNT",
+    "ENABLE_AUTO_SPRINKLER","SPRINKLER_COUNT","ATLAS_GRAPHICS","FAST_RARE_TWEEN","FAST_RARE_ITEMS",
     "ENABLE_AUTO_DIG","FALLBACK_FARM_FIELD","IGNORE_TREAT_TOKENS","EMPTY_SLOT_KEYWORD","MY_HIVE_KEYWORD","CLAIM_TIMEOUT",
     "BURST_LOOT_ENABLED","BURST_LOOT_TIME","PREFER_LOW_PLAYERS","MAX_PLAYERS","MIN_PLAYERS","TOKEN_PRIORITIES",
     "CHECK_METEORS","CHECK_WINDY","WINDY_HOVER_HEIGHT","AUTO_HARVEST_PLANTERS","SHOW_PLANTER_HUD","PLANTER_HUD_COLLAPSED",
@@ -522,6 +527,7 @@ function applySavedData(data, source)
     uiState.winPos = unpackPosition(data.winPos) or uiState.winPos
     if data.winOpen ~= nil then uiState.winOpen = (data.winOpen ~= false) end
     log("CFG", "Настройки загружены: " .. tostring(source))
+    if applyAtlasGraphics then applyAtlasGraphics() end
     return true
 end
 
@@ -844,6 +850,132 @@ if CONFIG.ANTI_LAG then applyAntiLag(true) end
 if CONFIG.SUPER_OPTIMIZE then applySuperOptimization(true) end
 
 local potatoBlackoutGui = nil
+-- Atlas-style visual controls. Keep world instances available to Hopper scanners.
+do
+    local originals = setmetatable({}, {__mode="k"})
+    local pending = setmetatable({}, {__mode="k"})
+    local requested, stopped, active = false, false, false
+    local function disabledIf(condition)
+        if condition then return false end
+        return nil
+    end
+    local lighting = game:GetService("Lighting")
+    local function property(obj, key, value)
+        pcall(function()
+            local saved = originals[obj]
+            if value ~= nil then
+                if not saved then saved = {}; originals[obj] = saved end
+                if saved[key] == nil then saved[key] = obj[key] end
+                if obj[key] ~= value then obj[key] = value end
+            elseif saved and saved[key] ~= nil then
+                obj[key] = saved[key]; saved[key] = nil
+            end
+        end)
+    end
+    local decoNames = {FieldDecos=true, Decorations=true, HiveDeco=true,
+        Amulets=true, ["Shell Amulets"]=true, ["Stickbug Amulets"]=true,
+        BallArrowFolder=true, Leaderboards=true, Faces=true}
+    local function categories(obj)
+        local flags = {}
+        local ancestor = obj
+        for _ = 1, 18 do
+            if not ancestor or ancestor == Workspace or ancestor == game then break end
+            local name = ancestor.Name
+            local low = string.lower(name)
+            if name == "Collectibles" then flags.tokens = true end
+            if string.find(low,"duped",1,true) then flags.dupedtokens = true end
+            if name == "Bees" then flags.bees = true end
+            if name == "Flowers" then flags.flowers = true end
+            if name == "FieldBalloons" then flags.balloons = true end
+            if decoNames[name] then flags.decorations = true end
+            if string.find(low,"precis",1,true) or string.find(low,"targetpractice",1,true) then flags.precise = true end
+            if string.find(low,"mark",1,true) or name == "Stations" then flags.stations = true end
+            if ancestor:IsA("Model") then
+                local owner = Players:GetPlayerFromCharacter(ancestor)
+                if owner and owner ~= player then flags.players = true end
+            end
+            ancestor = ancestor.Parent
+        end
+        return flags
+    end
+    local function update(obj)
+        if stopped or not obj.Parent then return end
+        if not active and not originals[obj] then return end
+        local cfg = type(CONFIG.ATLAS_GRAPHICS)=="table" and CONFIG.ATLAS_GRAPHICS or {}
+        local flags = categories(obj)
+        local hidden = false
+        for key in pairs(flags) do if cfg[key] then hidden = true; break end end
+        if obj:IsA("BasePart") then
+            property(obj,"LocalTransparencyModifier",hidden and 1 or nil)
+            property(obj,"CastShadow",disabledIf(cfg.main))
+            -- Preserve token materials/textures used by rarity and token detectors.
+            if not flags.tokens and not flags.dupedtokens then
+                property(obj,"Material",cfg.textures and Enum.Material.Plastic or nil)
+                property(obj,"Reflectance",cfg.textures and 0 or nil)
+            end
+        elseif obj:IsA("Decal") or obj:IsA("Texture") then
+            property(obj,"Transparency",(hidden or (cfg.textures and not flags.tokens and not flags.dupedtokens)) and 1 or nil)
+        elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+            or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
+            property(obj,"Enabled",disabledIf(hidden or cfg.particles))
+        elseif obj:IsA("BillboardGui") or obj:IsA("SurfaceGui") then
+            property(obj,"Enabled",disabledIf(hidden))
+        elseif obj:IsA("PostEffect") then
+            property(obj,"Enabled",disabledIf(cfg.main))
+        end
+        if obj:IsA("ScreenGui") and obj.Name == "ScreenGui" and obj.Parent == player:FindFirstChild("PlayerGui") then
+            property(obj,"Enabled",disabledIf(cfg.bssui))
+        end
+    end
+    function applyAtlasGraphics()
+        if not stopped then requested = true end
+    end
+    function restoreAtlasGraphics()
+        stopped = true
+        for obj, values in pairs(originals) do
+            for key, value in pairs(values) do pcall(function() obj[key]=value end) end
+        end
+        table.clear(originals)
+    end
+    trackConn(Workspace.DescendantAdded:Connect(function(obj) if active then pending[obj]=true end end))
+    trackConn(lighting.DescendantAdded:Connect(function(obj) if active then pending[obj]=true end end))
+    local pg = player:WaitForChild("PlayerGui")
+    trackConn(pg.ChildAdded:Connect(function(obj) if active then pending[obj]=true end end))
+    task.spawn(function()
+        while alive() and not stopped do
+            if requested then
+                requested = false
+                local cfg = type(CONFIG.ATLAS_GRAPHICS)=="table" and CONFIG.ATLAS_GRAPHICS or {}
+                active=false
+                for _, value in pairs(cfg) do if value == true then active=true; break end end
+                property(lighting,"GlobalShadows",disabledIf(cfg.main))
+                property(lighting,"FogEnd",cfg.main and 100000 or nil)
+                local terrain = Workspace:FindFirstChildOfClass("Terrain")
+                if terrain then
+                    for _, key in ipairs({"WaterWaveSize","WaterWaveSpeed","WaterReflectance"}) do
+                        property(terrain,key,cfg.main and 0 or nil)
+                    end
+                end
+                local objects = Workspace:GetDescendants()
+                for _, obj in ipairs(lighting:GetDescendants()) do objects[#objects+1]=obj end
+                for _, obj in ipairs(pg:GetChildren()) do objects[#objects+1]=obj end
+                for i,obj in ipairs(objects) do
+                    if stopped or not alive() then break end
+                    update(obj)
+                    if i % 96 == 0 then task.wait() end
+                end
+            end
+            local count = 0
+            for obj in pairs(pending) do
+                pending[obj]=nil; update(obj); count+=1
+                if count % 96==0 then task.wait() end
+                if stopped or not alive() then break end
+            end
+            task.wait(0.25)
+        end
+    end)
+    applyAtlasGraphics()
+end
 function applyPotatoMode(enabled)
     CONFIG.POTATO_MODE = (enabled == true)
     CONFIG.DISABLE_3D_RENDERING = (enabled == true)
@@ -6128,6 +6260,23 @@ TOKEN_REGISTRY = {
     { id = "honey_tokens", name = "Honey Tokens (Жетоны мёда)", icon = "🍯", keywords = { "honey", "honeydrop", "honeytoken" }, defaultPrio = 0 },
 }
 
+local FAST_RARE_OPTIONS = {
+    {"Sticker","Sticker"}, {"Gold Egg","1471849394"}, {"Diamond Egg","1471850677"},
+    {"Mythic Egg","4520739302"}, {"Gifted Gold Egg","1987255318"},
+    {"Gifted Diamond Egg","1987257040"}, {"Gifted Mythic Egg","6134473023"},
+    {"Star Egg","2007771339"}, {"Gingerbread Bear","6077173317"},
+    {"Tropical Drink","3835877932"}, {"Marshmallow Bee","3027672238"},
+    {"Super Smoothie","5144657109"}, {"Purple Potion","4935580111"},
+    {"Loaded Dice","8055428094"}, {"Caustic Wax","8277781666"},
+    {"Swirled Wax","8277783113"}, {"Turpentine","8310376128"},
+    {"Neonberry","4483267595"}, {"Cloud Vial","3030569073"},
+    {"Blue Extract","2495936060"}, {"Red Extract","2495935291"},
+    {"Star Treat","2028603146"}, {"Star Jelly","2319943273"},
+    {"Magic Bean","2529092020"}, {"Enzymes","2584584968"},
+    {"Glitter","2542899798"}, {"Glue","2504978518"}, {"Oil","2545746569"},
+}
+local FAST_RARE_IDS = {}
+for _, option in ipairs(FAST_RARE_OPTIONS) do FAST_RARE_IDS[option[2]]=true end
 local ATLAS_PRIORITY_SPROUT_IDS = {
     ["1471848094"] = true, ["1471849394"] = true, ["1471850677"] = true, ["4520739302"] = true,
     ["1987253833"] = true, ["1987257040"] = true, ["1987255318"] = true, ["6134473023"] = true,
@@ -6856,6 +7005,27 @@ local function isOnettEasterEgg(token)
     return false
 end
 
+local activeRareTween = nil
+local fastRareMeta = setmetatable({}, {__mode="k"})
+function cancelRareTween()
+    if activeRareTween then activeRareTween:Cancel(); activeRareTween=nil end
+end
+local function isFastRare(obj)
+    local selected = type(CONFIG.FAST_RARE_ITEMS)=="table" and CONFIG.FAST_RARE_ITEMS or {}
+    local meta=fastRareMeta[obj]
+    if not meta or (not meta.found and os.clock()-meta.time>0.5) then
+        meta={time=os.clock(),ids={},sticker=obj:FindFirstChild("Spots")~=nil or obj:FindFirstChild("Rainbow")~=nil}
+        for _, decal in ipairs(getObjDecals(obj)) do
+            local id=string.match(tostring(decal.Texture or ""),"%d+")
+            if id and FAST_RARE_IDS[id] then meta.ids[#meta.ids+1]=id end
+        end
+        meta.found=meta.sticker or #meta.ids>0
+        fastRareMeta[obj]=meta
+    end
+    if meta.sticker and selected.Sticker~=false then return true end
+    for _, id in ipairs(meta.ids) do if selected[id]~=false then return true end end
+    return false
+end
 collectTokensFor = function(maxSeconds, stopFn, fieldAnchor)
     collectorTokenGen = collectorTokenGen + 1
     local myGen = collectorTokenGen
@@ -6986,6 +7156,7 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor)
             -- Поиск токенов внутри и вокруг поля
             local tokens = findFieldTokens(anchorZone, limitX, limitZ, fieldAnchor)
             local bestToken = nil
+            local bestRare, bestRareDist = nil, math.huge
             local bestPrio = math.huge
             local bestDistSq = math.huge
 
@@ -6995,6 +7166,9 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor)
                     local dx = token.pos.X - rootPos.X
                     local dz = token.pos.Z - rootPos.Z
                     local distSq = dx * dx + dz * dz
+                    if CONFIG.FAST_RARE_TWEEN and distSq > 6.25 and distSq < bestRareDist and isFastRare(tobj) then
+                        bestRare, bestRareDist = token, distSq
+                    end
                     if distSq <= 6.25 then
                         collectedTokens[tobj] = true
                         pcall(function()
@@ -7039,7 +7213,29 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor)
                 end
             end
 
-            local best = bestToken
+            local best = bestRare or bestToken
+            if bestRare then
+                humanoid:Move(Vector3.zero, false)
+                humanoid:MoveTo(root.Position)
+                root.AssemblyLinearVelocity=Vector3.zero
+                local distance=(root.Position-bestRare.pos).Magnitude
+                local duration=math.max(distance/200,0.03)
+                local tween=TweenService:Create(root,TweenInfo.new(duration,Enum.EasingStyle.Linear,Enum.EasingDirection.Out),{CFrame=CFrame.new(bestRare.pos)})
+                cancelRareTween(); activeRareTween=tween
+                tween:Play()
+                local began=os.clock()
+                while tween.PlaybackState==Enum.PlaybackState.Playing do
+                    if not alive() or collectorTokenGen~=myGen or not CONFIG.FAST_RARE_TWEEN
+                        or not bestRare.obj.Parent or humanoid.Health<=0 or player.Character~=char
+                        or (stopFn and stopFn()) or os.clock()-began>duration+0.5 then
+                        tween:Cancel(); break
+                    end
+                    RunService.Heartbeat:Wait()
+                end
+                if activeRareTween==tween then activeRareTween=nil end
+                if alive() and collectorTokenGen==myGen then task.wait(distance>200 and 0.3 or 0.1) end
+                best=nil; activeTokenObj=nil; patrolTarget=nil
+            end
 
             -- Приоритетная скорость бега (без резких скачков и перезаписи Heartbeat)
             local isP1 = best and (best.priority == 1 or best.priority == 0)
@@ -8736,6 +8932,7 @@ Hopper.instances = {
 local VALID_MODES = { searcher=true, looter=true, solo=true }
 
 function Hopper.SwitchMode(mode, skipSave)
+    cancelRareTween()
     flightStopRequested = true
     pcall(stopFlightNow)
     tokenCollectorBusy = false
@@ -9900,6 +10097,27 @@ end)
 makeToggle(PAGE_SPROUTS, "Ignore Treat Tokens", "Skip normal treats to focus on high value sprout loot", CONFIG.IGNORE_TREAT_TOKENS, 4, function(v)
     CONFIG.IGNORE_TREAT_TOKENS = v; saveNow()
 end)
+makeToggle(PAGE_SPROUTS, "Fast Tween to Rarest", "Atlas linear tween to selected rare drops · 200 studs/s", CONFIG.FAST_RARE_TWEEN == true, 5, function(value)
+    CONFIG.FAST_RARE_TWEEN=value
+    if not value then cancelRareTween() end
+    saveNow()
+end)
+do
+    local rareList
+    makeBtn(PAGE_SPROUTS,"Rares List","▾",C.card,6,function()
+        rareList.Visible=not rareList.Visible
+    end)
+    rareList=new("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,
+        BackgroundTransparency=1,Visible=false,LayoutOrder=7,Parent=PAGE_SPROUTS})
+    new("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,5),Parent=rareList})
+    if type(CONFIG.FAST_RARE_ITEMS)~="table" then CONFIG.FAST_RARE_ITEMS={} end
+    for index,option in ipairs(FAST_RARE_OPTIONS) do
+        local id=option[2]
+        makeToggle(rareList,option[1],"Fast tween target",CONFIG.FAST_RARE_ITEMS[id]~=false,index,function(value)
+            CONFIG.FAST_RARE_ITEMS[id]=value; saveNow()
+        end)
+    end
+end
 
 section(PAGE_SPROUTS, "Allowed Sprout Rarities", 10)
 local sproutRarities = {
@@ -10242,11 +10460,40 @@ makeToggle(PAGE_SETTINGS, "Auto-Potato on Searcher", "Automatically disables 3D 
     CONFIG.AUTO_POTATO_ON_SEARCHER = v; saveNow()
 end)
 makeToggle(PAGE_SETTINGS, "Anti-Lag (Reduce token visuals)", "Optimizes memory and reduces client lag", CONFIG.ANTI_LAG ~= false, 12, function(v)
-    CONFIG.ANTI_LAG = v; saveNow()
+    applyAntiLag(v); applyAtlasGraphics(); saveNow()
 end)
 makeToggle(PAGE_SETTINGS, "Super Optimizer (Boost FPS)", "Drastically reduces CPU & GPU load", CONFIG.SUPER_OPTIMIZE == true, 13, function(v)
-    CONFIG.SUPER_OPTIMIZE = v; saveNow()
+    applySuperOptimization(v); applyAtlasGraphics(); saveNow()
 end)
+section(PAGE_SETTINGS, "Graphics · Atlas", 100)
+do
+    local options = {
+        {"main", "Anti Lag", "Reduce shadows, water and lighting effects"},
+        {"tokens", "Hide Tokens", "Hide visuals while keeping tokens available to the collector"},
+        {"particles", "Hide Particles", "Disable emitters, beams, trails and smoke"},
+        {"precise", "Hide Precise Targets", "Hide precision target visuals"},
+        {"dupedtokens", "Hide Duped Tokens", "Hide duplicated token visuals"},
+        {"stations", "Hide Marks", "Hide mark and station visuals"},
+        {"bees", "Hide Bees", "Hide bee models"},
+        {"flowers", "Hide Flowers", "Hide flower visuals; keep field geometry"},
+        {"balloons", "Hide Balloons", "Hide field balloons"},
+        {"textures", "Hide Textures", "Use simple materials and hide map decals"},
+        {"decorations", "Hide Decorations", "Hide decorative models without removing collision"},
+        {"players", "Hide Other Players", "Hide other characters, including new arrivals"},
+        {"bssui", "Hide BSS UI", "Hide the game interface; keep Hopper and its HUD"},
+    }
+    if type(CONFIG.ATLAS_GRAPHICS) ~= "table" then CONFIG.ATLAS_GRAPHICS = {} end
+    for index, option in ipairs(options) do
+        local key = option[1]
+        makeToggle(PAGE_SETTINGS, option[2], option[3], CONFIG.ATLAS_GRAPHICS[key] == true, 100+index, function(value)
+            CONFIG.ATLAS_GRAPHICS[key] = value
+            applyAtlasGraphics(); saveNow()
+        end)
+    end
+    makeToggle(PAGE_SETTINGS, "Disable 3D Rendering", "Keep only the interface visible", CONFIG.POTATO_MODE == true, 114, function(value)
+        applyPotatoMode(value); saveNow()
+    end)
+end
 makeToggle(PAGE_SETTINGS, "Avoid Friends (Anti-Detection)", "Leaves server immediately if a friend is spotted", CONFIG.AVOID_FRIENDS ~= false, 13, function(v)
     CONFIG.AVOID_FRIENDS = v; saveNow()
 end)
