@@ -176,7 +176,7 @@ function armTeleportPersistence()
         end
     end)
 
-    local payload = cfgPrefix .. (cachedScriptSource or PERSIST_PAYLOAD)
+    local payload = cfgPrefix .. [[task.wait(3); loadstring(game:HttpGet("https://raw.githubusercontent.com/vladddd3311-code/Newbsshopper/main/main.lua?t="..os.time()))()]]
     local okQueue = false
     if type(queueOnTeleport) == "function" then
         local ok = pcall(queueOnTeleport, payload)
@@ -271,7 +271,7 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 local CONFIG = {
     MODE = "searcher",
-    API_URL = "https://hopper-bss-production.up.railway.app",
+    API_URL = "http://127.0.0.1:18889",
     API_KEY = "REPLACE_WITH_YOUR_API_KEY",
     SELF_TAG = "searcher1",
     VICIOUS_CHANNEL_ID = "",
@@ -1738,6 +1738,7 @@ end
 --  ВЕБХУКИ DISCORD & TELEGRAM
 -- ══════════════════════════════════════════════════════════════════════
 function sendDiscordWebhook(title, description, colorHex)
+    if true then return end -- Local-only mode: Discord disabled.
     local url = CONFIG.DISCORD_WEBHOOK_URL
     if not url or url == "" then return end
     local color = tonumber(colorHex or "00f5a0", 16) or 3447003
@@ -1768,6 +1769,7 @@ function sendDiscordWebhook(title, description, colorHex)
 end
 
 function sendTelegramMessage(text)
+    if true then return end -- No external notifications in local-only mode.
     local token = CONFIG.TELEGRAM_BOT_TOKEN
     local chatId = CONFIG.TELEGRAM_CHAT_ID
     if not token or token == "" or not chatId or chatId == "" then return end
@@ -2006,6 +2008,7 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 local tgLastUpdateId = 0
 function pollTelegramUpdates()
+    if true then return end
     local token = CONFIG.TELEGRAM_BOT_TOKEN
     local targetChatId = tostring(CONFIG.TELEGRAM_CHAT_ID or "")
     if not token or token == "" or targetChatId == "" then return end
@@ -7350,8 +7353,8 @@ function Searcher.New()
 end
 
 function postJson(path, body)
-    local url = CONFIG.API_URL:gsub("/+$", "") .. path
-    local req = (syn and syn.request) or http_request or request
+    local url = "http://127.0.0.1:18889" .. path
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
     if type(req) == "function" then
         local response = req({
             Url = url, Method = "POST",
@@ -7395,7 +7398,7 @@ function Searcher:report(jobId, rarity, fieldName)
     self.stats.reportsSent += 1
     self.stats.lastSprout = { fieldName = fieldName or "detected", rarity = rarity }
 
-    if CONFIG.SEARCHER_BROADCAST_MODE == "All" then
+    if true then -- Both modes use this computer's private queue.
         -- Broadcast to Telegram & Webhook
         sendTelegramMessage(string.format("🌱 *Sprout Detected!* [%s]\n• Field: *%s*\n• Server JobId: `%s`", tostring(rarity):upper(), tostring(fieldName), tostring(jobId)))
         notifyAllWebhooks("Sprout Detected", string.format("Rarity: %s\nField: %s\nJobId: %s", rarity, fieldName, jobId), "00f5a0")
@@ -7427,7 +7430,7 @@ function Searcher:reportVicious(jobId, kind, fieldName)
     self.stats.viciousFound += 1
     self.stats.lastVicious = { fieldName=fieldName, kind=kind }
 
-    if CONFIG.SEARCHER_BROADCAST_MODE == "All" then
+    if true then -- Both modes use this computer's private queue.
         sendTelegramMessage(string.format("🐝 *Vicious Bee Detected!* [%s]\n• Field: *%s*\n• Server JobId: `%s`", tostring(kind):upper(), tostring(fieldName), tostring(jobId)))
         notifyAllWebhooks("Vicious Bee Detected", string.format("Kind: %s\nField: %s\nJobId: %s", kind, fieldName, jobId), "ff4d4d")
 
@@ -7742,7 +7745,7 @@ function Looter:harvest(sproutObj)
 end
 
 local function makeApiUrl(path)
-    local base = string.gsub(CONFIG.API_URL or "https://hopper-bss-production.up.railway.app", "/+$", "")
+    local base = "http://127.0.0.1:18889"
     local key = CONFIG.API_KEY or ""
     local sep = string.find(path, "?", 1, true) and "&" or "?"
     return string.format("%s%s%sapiKey=%s", base, path, sep, key)
@@ -7750,7 +7753,12 @@ end
 
 local function apiGet(path)
     local url = makeApiUrl(path)
-    local raw, status = robustHttpGet(url)
+    local req=(syn and syn.request) or (http and http.request) or http_request or request
+    if not req then return nil,"Executor HTTP request unavailable" end
+    local ok,response=pcall(req,{Url=url,Method="GET"})
+    if not ok or not response then return nil,"Local server offline" end
+    local raw=response.Body or response.body
+    local status=tonumber(response.StatusCode or response.Status)
     if not raw or raw == "" then
         return nil, "нет связи с сервером"
     end
@@ -7766,7 +7774,7 @@ end
 
 function Looter:fetchNextVicious()
     -- 0. Check local queue first (Only You mode or fast local transfer)
-    local localTarget = readLocalQueueTarget("vicious")
+    local localTarget = nil -- Server queue is authoritative across accounts.
     if localTarget then
         return {
             jobId = localTarget.jobId,
@@ -7824,13 +7832,15 @@ end
 
 function Looter:fetchNext()
     -- 0. Check local queue first (Only You mode or fast local transfer)
-    local localTarget = readLocalQueueTarget("sprout", function(item)
+    local localTarget = nil
+    --[[ Legacy per-executor file queue bypassed rarity ordering:
+    readLocalQueueTarget("sprout", function(item)
         local taskRarity = normalizeRarity(item.level)
         if CONFIG.ALLOWED_SPROUT_RARITIES and CONFIG.ALLOWED_SPROUT_RARITIES[taskRarity] == false then
             return false
         end
         return true
-    end)
+    end) ]]
     if localTarget then
         local taskRarity = normalizeRarity(localTarget.level)
         return {
@@ -8137,6 +8147,17 @@ function Looter:Start()
                     end
                 end
 
+                if not taskData and CONFIG.CHECK_PUFFSHROOMS ~= false then
+                    local puffData = apiGet("/puffshroom-queue")
+                    for _, item in ipairs((puffData and puffData.queue) or {}) do
+                        if item.jobId and not isTaskVisited(tostring(item.jobId)) then
+                            taskData = item
+                            taskData.level = item.rarity
+                            break
+                        end
+                    end
+                end
+
                 if taskData and taskData.jobId then
                     removeLocalQueueTarget(taskData.jobId)
                     -- Дополнительная финальная проверка: вдруг росток или метеор появились прямо сейчас
@@ -8343,6 +8364,48 @@ function Looter:Stop()
     self.stats.currentStatus = "Остановлен"
 end
 function Looter:GetStats() return self.stats end
+
+-- Local queue HUD. It is visible only while the looter is running.
+task.spawn(function()
+    local hud=Instance.new("ScreenGui")
+    hud.Name="BssLocalQueueHUD"; hud.ResetOnSpawn=false
+    local pg=player:WaitForChild("PlayerGui")
+    local previous=pg:FindFirstChild(hud.Name); if previous then previous:Destroy() end
+    hud.Parent=pg
+    local panel=Instance.new("Frame",hud)
+    panel.Position=UDim2.new(1,-330,0,70); panel.Size=UDim2.fromOffset(315,260)
+    panel.BackgroundColor3=Color3.fromRGB(14,21,36); panel.BackgroundTransparency=0.1
+    Instance.new("UICorner",panel).CornerRadius=UDim.new(0,12)
+    local text=Instance.new("TextLabel",panel)
+    text.Position=UDim2.fromOffset(12,10); text.Size=UDim2.new(1,-24,1,-20)
+    text.BackgroundTransparency=1; text.Font=Enum.Font.GothamBold; text.TextSize=12
+    text.TextColor3=Color3.fromRGB(225,235,250); text.TextWrapped=true
+    text.TextXAlignment=Enum.TextXAlignment.Left; text.TextYAlignment=Enum.TextYAlignment.Top
+    while hud.Parent do
+        panel.Visible=Looter.thread~=nil
+        if panel.Visible then
+            local lines={"LOCAL QUEUE",tostring(Looter.stats.currentStatus or ""),""}
+            local ok,data=pcall(function() return apiGet("/hud") end)
+            if ok and data and data.queue then
+                local shown = 0
+                for _,item in ipairs(data.queue) do
+                    local enabled = (item.type == "sprout" and CONFIG.CHECK_SPROUTS ~= false
+                        and (not CONFIG.ALLOWED_SPROUT_RARITIES or CONFIG.ALLOWED_SPROUT_RARITIES[normalizeRarity(item.rarity)] ~= false))
+                        or (item.type == "vicious" and CONFIG.CHECK_VICIOUS ~= false)
+                        or (item.type == "puffshroom" and CONFIG.CHECK_PUFFSHROOMS ~= false)
+                    if enabled and not isTaskVisited(tostring(item.jobId)) then
+                        shown += 1
+                        table.insert(lines,string.format("%d. %s · %s · %s",shown,item.type or "sprout",item.rarity or "",item.fieldName or ""))
+                        if shown >= 7 then break end
+                    end
+                end
+                if shown==0 then table.insert(lines,"Waiting for searchers…") end
+            else table.insert(lines,"Local server is offline") end
+            text.Text=table.concat(lines,"\n")
+        end
+        task.wait(2)
+    end
+end)
 
 -- ══════════════════════════════════════════════════════════════════════
 --  РЕЖИМ: 🎮 СОЛО

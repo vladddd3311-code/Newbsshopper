@@ -1,0 +1,78 @@
+"""Local BSS discovery queue. No external services or dependencies."""
+import json
+import time
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+QUEUE = {}
+LOCK = threading.Lock()
+RANK = dict(basic=1, common=1, moon=2, rare=3, gummy=4, epic=5,
+            legendary=6, festive=7, mythic=7, supreme=8)
+
+def snapshot(kind=None):
+    now = time.time()
+    with LOCK:
+        for key in list(QUEUE):
+            if QUEUE[key]['expires'] < now:
+                del QUEUE[key]
+        rows = [dict(item, age=int(now-item['time'])) for item in QUEUE.values()
+                if kind is None or item['type'] == kind]
+    return sorted(rows, key=lambda x: ({'vicious':0, 'sprout':1, 'puffshroom':2}[x['type']],
+                                       -x['priority'], -int(x.get('level') or 0) if str(x.get('level')).isdigit() else 0,
+                                       x['age']))
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def reply(self, status, data):
+        body = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == '/health':
+            return self.reply(200, {'ok': True, 'localOnly': True})
+        kinds = {'/queue':'sprout', '/next':'sprout',
+                 '/vicious-queue':'vicious', '/vicious-next':'vicious',
+                 '/puffshroom-queue':'puffshroom', '/puffshroom-next':'puffshroom'}
+        if path not in kinds and path != '/hud':
+            return self.reply(404, {'error':'unknown endpoint'})
+        rows = snapshot(kinds.get(path))
+        if path.endswith('next'):
+            return self.reply(200, rows[0] if rows else {'empty':True})
+        self.reply(200, {'queue':rows})
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        kinds = {'/report':'sprout', '/vicious':'vicious', '/puffshroom':'puffshroom'}
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 16384:
+                raise ValueError('invalid length')
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise ValueError('object required')
+            kind = kinds.get(path)
+            if kind is None or not isinstance(data.get('jobId'), str):
+                raise ValueError('invalid target')
+            now = time.time()
+            rarity = str(data.get('rarity') or data.get('level') or 'basic').lower()
+            key = '|'.join([kind, data['jobId'], str(data.get('fieldName', 'unknown'))])
+            item = {k:data.get(k) for k in ('jobId','placeId','fieldName','searcherTag','kind','level')}
+            item.update(type=kind, rarity=rarity, time=now,
+                        priority=RANK.get(rarity, 1), expires=now+(120 if kind=='vicious' else 240))
+            with LOCK:
+                QUEUE[key] = item
+            self.reply(200, {'ok':True})
+        except (ValueError, TypeError):
+            self.reply(400, {'error':'invalid request'})
+
+if __name__ == '__main__':
+    print('BSS local queue: http://127.0.0.1:18889 (Ctrl+C to stop)', flush=True)
+    ThreadingHTTPServer(('127.0.0.1', 18889), Handler).serve_forever()
