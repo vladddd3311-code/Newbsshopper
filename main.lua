@@ -358,6 +358,7 @@ local CONFIG = {
     ATLAS_PLANTERS = {},
     IGNORE_HONEY_TOKENS = false,
     CLOSE_ON_DISCONNECT = true,
+    SWAP_ON_ERROR_256 = true,
     FAST_RARE_TWEEN = false,
     FAST_RARE_ITEMS = {},
     DISABLE_3D_RENDERING = false,
@@ -556,7 +557,7 @@ local SAVED_KEYS = {
     "TOKEN_SCAN_INTERVAL","TOKEN_PATROL_TIME","FARM_REGION","ANTI_LAG","SUPER_OPTIMIZE","DISABLE_3D_RENDERING","AVOID_FRIENDS","SPRINKLER_KEYWORD","DIG_TOOL_KEYWORD",
     "ENABLE_AUTO_SPRINKLER","SPRINKLER_COUNT","ATLAS_GRAPHICS","FAST_RARE_TWEEN","FAST_RARE_ITEMS",
     "ENABLE_AUTO_DIG","FALLBACK_FARM_FIELD","IGNORE_TREAT_TOKENS","EMPTY_SLOT_KEYWORD","MY_HIVE_KEYWORD","CLAIM_TIMEOUT",
-    "BURST_LOOT_ENABLED","BURST_LOOT_TIME","PREFER_LOW_PLAYERS","MAX_PLAYERS","MIN_PLAYERS","ATLAS_PRIORITY_TOKENS","ATLAS_PLANTERS","ATLAS_CONVERT","IGNORE_HONEY_TOKENS","CLOSE_ON_DISCONNECT",
+    "BURST_LOOT_ENABLED","BURST_LOOT_TIME","PREFER_LOW_PLAYERS","MAX_PLAYERS","MIN_PLAYERS","ATLAS_PRIORITY_TOKENS","ATLAS_PLANTERS","ATLAS_CONVERT","IGNORE_HONEY_TOKENS","CLOSE_ON_DISCONNECT","SWAP_ON_ERROR_256",
     "CHECK_METEORS","CHECK_WINDY","WINDY_HOVER_HEIGHT","AUTO_HARVEST_PLANTERS","SHOW_PLANTER_HUD","PLANTER_HUD_COLLAPSED",
     "PLANTERS_CONFIG","PUFF_AUTO_BOOST_EPIC","PUFF_SELECTED_BOOSTS","PUFF_MIN_LEVEL","PUFF_MAX_LEVEL",
     "DISCORD_WEBHOOK_URL","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID",
@@ -4274,6 +4275,7 @@ function clearTeleport() pendingTarget = nil; pendingAt = 0 end
 
 local isTeleportInProgress = false
 local recoveryThread, recoveryAttempts, nextRecoveryAt = nil, 0, 0
+local errorSwap={pending=false,started=false}
 local recoverySuspended = false
 
 function hopTo(jobId, placeId, isTaskHop)
@@ -4451,6 +4453,7 @@ function rejoinRetry(code)
 end
 
 function handleTeleportFailure(reason)
+    if errorSwap.pending then return end
     if not alive() or recoveryThread or os.clock() < nextRecoveryAt then return end
     if recoveryAttempts >= MAX_REJOIN_TRIES then return end
     recoveryAttempts += 1
@@ -4481,7 +4484,10 @@ local function closeDisconnectedClient(code,message)
     if disconnectCloseRequested then return end
     disconnectCloseRequested=true
     recoverySuspended=true
-    if recoveryThread then pcall(task.cancel,recoveryThread); recoveryThread=nil end
+    if recoveryThread then
+        if recoveryThread~=coroutine.running() then pcall(task.cancel,recoveryThread) end
+        recoveryThread=nil
+    end
     cancelRareTween()
     isConvertingHoney=false
     if Hopper and Hopper.Mode then pcall(function() Hopper.Mode:Stop() end) end
@@ -4500,17 +4506,75 @@ local function closeDisconnectedClient(code,message)
     end)
 end
 
+local function swapAfterError256(message)
+    if errorSwap.pending or disconnectCloseRequested or not alive() then return end
+    errorSwap.pending=true
+    local attempt={}
+    errorSwap.attempt=attempt
+    recoverySuspended=true
+    if recoveryThread then pcall(task.cancel,recoveryThread); recoveryThread=nil end
+    if Hopper and Hopper.Mode then pcall(function() Hopper.Mode:Stop() end) end
+    cancelRareTween()
+    isConvertingHoney=false
+    isTeleportInProgress=false
+    nextRecoveryAt=0
+    clearTeleport()
+    local function fallback()
+        if not alive() or disconnectCloseRequested or errorSwap.attempt~=attempt then return end
+        if CONFIG.CLOSE_ON_DISCONNECT then
+            closeDisconnectedClient(256,message)
+        else
+            errorSwap.pending=false
+            task.defer(function() if alive() then handleTeleportFailure("error_256_swap_failed") end end)
+        end
+    end
+    -- This deadline also covers an HTTP request that never returns.
+    task.delay(8,function()
+        if not alive() or not errorSwap.pending or disconnectCloseRequested or errorSwap.attempt~=attempt then return end
+        if errorSwap.started then task.delay(20,fallback) else fallback() end
+    end)
+    recoveryThread=coroutine.create(function()
+        local ok,err=pcall(function()
+            local target
+            for _,server in ipairs(serverPoolCache or {}) do
+                local id=tostring(server.id or "")
+                local playing=tonumber(server.playing) or 0
+                if id~="" and not isVisitedServer(id) and not isFailed(id)
+                    and playing<(tonumber(server.maxPlayers) or 6)
+                    and (CONFIG.AVOID_FRIENDS==false or not friendJobIds[id]) then
+                    target=id; break
+                end
+            end
+            if not target then
+                local candidates=getCandidateServers()
+                target=candidates and candidates[1]
+            end
+            if not alive() or disconnectCloseRequested then return end
+            if target then
+                log("TP","256: немедленный переход на другой сервер")
+                if not hopTo(target) then fallback() end
+            else fallback() end
+        end)
+        recoveryThread=nil
+        if not ok then log("TP","256: "..tostring(err)); fallback() end
+    end)
+    task.spawn(recoveryThread)
+end
+
 local lastErrorBypass = 0
 function checkAndBypassError()
     if not alive() or disconnectCloseRequested then return end
-    if CONFIG.CLOSE_ON_DISCONNECT then
+    if CONFIG.CLOSE_ON_DISCONNECT or CONFIG.SWAP_ON_ERROR_256 then
         local nativeCode,nativeMessage
         pcall(function()
             local service=game:GetService("GuiService")
             nativeMessage=tostring(service:GetErrorMessage())
             nativeCode=tonumber(string.match(nativeMessage,"[Cc]ode:%s*(%d+)")) or service:GetErrorCode().Value
         end)
-        if nativeCode and nativeCode>=256 and nativeCode<512 then
+        if nativeCode==256 and CONFIG.SWAP_ON_ERROR_256 then
+            swapAfterError256(nativeMessage); return
+        end
+        if CONFIG.CLOSE_ON_DISCONNECT and nativeCode and nativeCode>=256 and nativeCode<512 then
             closeDisconnectedClient(nativeCode,nativeMessage); return
         end
     end
@@ -4538,6 +4602,7 @@ function checkAndBypassError()
 
     local code = tonumber(string.match(fullText,"[Cc]ode:%s*(%d+)"))
     if not code then pcall(function() code=game:GetService("GuiService"):GetErrorCode().Value end) end
+    if code==256 and CONFIG.SWAP_ON_ERROR_256 then swapAfterError256(fullText); return end
     if CONFIG.CLOSE_ON_DISCONNECT and ((code and code>=256 and code<512) or string.find(fullText,"Disconnected",1,true)) then
         closeDisconnectedClient(code,fullText); return
     end
@@ -4597,6 +4662,7 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
     if result == Enum.TeleportResult.IsTeleporting then
         return
     end
+    if errorSwap.pending and CONFIG.CLOSE_ON_DISCONNECT then closeDisconnectedClient(256,msg); return end
     teleportArmed=false
 
     isTeleportInProgress = false
@@ -4615,6 +4681,7 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
 end, "TeleportInitFailed")
 
 safeConnect(player, "OnTeleport", function(state)
+    if state==Enum.TeleportState.InProgress and errorSwap.pending then errorSwap.started=true end
     if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
         armTeleportPersistence()
     end
@@ -9070,7 +9137,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.5",
+    Text = "v2.6",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10353,6 +10420,9 @@ local fRepInterval = makeField(PAGE_SETTINGS, "Report Interval (minutes)", CONFI
 end)
 
 section(PAGE_SETTINGS, "Performance & Safety", 10)
+makeToggle(PAGE_SETTINGS,"Swap Server On Error 256","Try another server immediately; close if the attempt fails",CONFIG.SWAP_ON_ERROR_256~=false,8,function(value)
+    CONFIG.SWAP_ON_ERROR_256=value; saveNow()
+end)
 makeToggle(PAGE_SETTINGS,"Close Roblox On Disconnect","Close this client after an error; notify AutoRejoin",CONFIG.CLOSE_ON_DISCONNECT~=false,9,function(value)
     CONFIG.CLOSE_ON_DISCONNECT=value; saveNow()
 end)
