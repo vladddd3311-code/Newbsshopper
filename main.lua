@@ -1162,19 +1162,28 @@ local RunService = game:GetService("RunService")
 -- Original CanCollide values are restored after each flight segment.
 local flightStopRequested = false
 local noclipSteppedConn = nil
+local noclipCharacter, noclipParts, noclipPartsAt = nil, {}, 0
 function setFlightNoclip(enabled)
     if enabled then
         if not noclipSteppedConn then
             noclipSteppedConn = RunService.Stepped:Connect(function()
                 local character = player and player.Character
                 if character then
-                    for _, part in ipairs(character:GetDescendants()) do
-                        if part:IsA("BasePart") and part.CanCollide then
+                    if character ~= noclipCharacter or os.clock() - noclipPartsAt >= 0.5 then
+                        noclipCharacter, noclipPartsAt = character, os.clock()
+                        noclipParts = {}
+                        for _, part in ipairs(character:GetDescendants()) do
+                            if part:IsA("BasePart") then noclipParts[#noclipParts+1] = part end
+                        end
+                    end
+                    for _, part in ipairs(noclipParts) do
+                        if part.Parent and part.CanCollide then
                             pcall(function() part.CanCollide = false end)
                         end
                     end
                 end
             end)
+            trackConn(noclipSteppedConn)
         end
     else
         if noclipSteppedConn then
@@ -3285,7 +3294,8 @@ function confirmPlanterHarvestModal()
     end
 
     -- 1. Резервный поиск диалогового окна подтверждения сбора плантатора по всему PlayerGui
-    for _, desc in ipairs(pg:GetDescendants()) do
+    for index, desc in ipairs(pg:GetDescendants()) do
+        if index % 128 == 0 then task.wait() end
         if desc:IsA("TextLabel") or desc:IsA("TextButton") then
             local t = string.lower(desc.Text or "")
             local isEarlyWarning = string.find(t, "still growing", 1, true)
@@ -3437,7 +3447,7 @@ task.spawn(function()
         if CONFIG.AUTO_HARVEST_PLANTERS ~= false then
             pcall(confirmPlanterHarvestModal)
         end
-        task.wait(0.5)
+        task.wait(2)
     end
 end)
 
@@ -6660,7 +6670,7 @@ local TOKEN_CACHE, TOKEN_CACHE_AT = {}, 0
 local collectedTokens = setmetatable({}, { __mode = "k" })
 function findFieldTokens(anchorZone, limitX, limitZ, fieldAnchor)
     local now = os.clock()
-    local interval = math.max(0.12, tonumber(CONFIG.TOKEN_SCAN_INTERVAL) or 0.14)
+    local interval = math.max(0.25, tonumber(CONFIG.TOKEN_SCAN_INTERVAL) or 0.25)
     if now - TOKEN_CACHE_AT < interval then
         return TOKEN_CACHE
     end
@@ -6677,7 +6687,8 @@ function findFieldTokens(anchorZone, limitX, limitZ, fieldAnchor)
         if folder then
             local ok, items = pcall(function() return folder:GetChildren() end)
             if ok and items then
-                for _, obj in ipairs(items) do
+                for index, obj in ipairs(items) do
+                    if index % 128 == 0 then task.wait() end
                     if not collectedTokens[obj] then
                         local cachedPrio = TOKEN_PRIO_CACHE[obj]
                         if not cachedPrio or cachedPrio <= 3 then
@@ -6760,7 +6771,10 @@ function getActiveFlowerZone(anchorPos)
     return bestZone
 end
 
+local lastSprinklerCollisionScan = 0
 function disableSprinklerCollision()
+    if os.clock() - lastSprinklerCollisionScan < 1 then return end
+    lastSprinklerCollisionScan = os.clock()
     pcall(function()
         local g = Workspace:FindFirstChild("Gadgets")
         if g then
@@ -8368,12 +8382,13 @@ function Looter:GetStats() return self.stats end
 -- Local queue HUD. It is visible only while the looter is running.
 task.spawn(function()
     local hud=Instance.new("ScreenGui")
-    hud.Name="BssLocalQueueHUD"; hud.ResetOnSpawn=false
+    hud.Name="BssLocalQueueHUD"; hud.ResetOnSpawn=false; hud.DisplayOrder=100
     local pg=player:WaitForChild("PlayerGui")
     local previous=pg:FindFirstChild(hud.Name); if previous then previous:Destroy() end
     hud.Parent=pg
     local panel=Instance.new("Frame",hud)
     panel.Position=UDim2.new(1,-330,0,70); panel.Size=UDim2.fromOffset(315,260)
+    panel.Visible=false
     panel.BackgroundColor3=Color3.fromRGB(14,21,36); panel.BackgroundTransparency=0.1
     Instance.new("UICorner",panel).CornerRadius=UDim.new(0,12)
     local text=Instance.new("TextLabel",panel)
@@ -8381,10 +8396,11 @@ task.spawn(function()
     text.BackgroundTransparency=1; text.Font=Enum.Font.GothamBold; text.TextSize=12
     text.TextColor3=Color3.fromRGB(225,235,250); text.TextWrapped=true
     text.TextXAlignment=Enum.TextXAlignment.Left; text.TextYAlignment=Enum.TextYAlignment.Top
-    while hud.Parent do
-        panel.Visible=Looter.thread~=nil
+    while hud.Parent and alive() do
+        local instance = Hopper and Hopper.instances and Hopper.instances.looter
+        panel.Visible=instance ~= nil and Hopper.currentKey == "looter" and instance.thread ~= nil
         if panel.Visible then
-            local lines={"LOCAL QUEUE",tostring(Looter.stats.currentStatus or ""),""}
+            local lines={"LOCAL QUEUE",tostring(instance.stats.currentStatus or ""),""}
             local ok,data=pcall(function() return apiGet("/hud") end)
             if ok and data and data.queue then
                 local shown = 0
@@ -8405,6 +8421,7 @@ task.spawn(function()
         end
         task.wait(2)
     end
+    hud:Destroy()
 end)
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -11190,7 +11207,12 @@ makeBtn(PAGE_LOOTED, "Reset Session Loot Counters", "🔄", Color3.fromRGB(70, 2
     if updateLootedUI then updateLootedUI() end
 end)
 
+local lastLootedUIRefresh = 0
 updateLootedUI = function()
+    if not PAGE_LOOTED.Visible then return end
+    local now = os.clock()
+    if now - lastLootedUIRefresh < 0.5 then return end
+    lastLootedUIRefresh = now
     local curHoney = getPlayerHoney()
     if LOOT_REPORT_STATS.startHoney == 0 and curHoney > 0 then
         LOOT_REPORT_STATS.startHoney = curHoney
