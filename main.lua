@@ -1,3 +1,4 @@
+local HopperData = {} -- Private storage keeps the chunk below the 200-local limit.
 --[[
 ═══════════════════════════════════════════════════════════════════════
   🐍 BSS HOPPER v1.3.89 Standby Solo Farm for Looter
@@ -442,7 +443,7 @@ local CONFIG = {
     ALERT_ULTRA_RARE_ITEMS = true,
 }
 
-local SAVE_FILE = "bss_hopper_config.json"
+HopperData.SAVE_FILE = "bss_hopper_config.json"
 local uiState = { snakePos = nil, winPos = nil }
 local lastMode = "searcher"
 
@@ -546,7 +547,7 @@ local HAS_FS = (type(writefile) == "function") and (type(readfile) == "function"
 local PERSIST_ENV = _G
 pcall(function() if type(getgenv) == "function" then PERSIST_ENV = getgenv() end end)
 
-local SAVED_KEYS = {
+HopperData.SAVED_KEYS = {
     "MODE","API_URL","API_KEY","SELF_TAG","VICIOUS_CHANNEL_ID","VICIOUS_FIELD_FROM","VICIOUS_FIELD_TO","FIXED_LEVEL","MIN_RARITY","ALLOWED_SPROUT_RARITIES",
     "PLACE_ID","HOP_DELAY","POLL_INTERVAL","BROKEN_WAIT","INITIAL_CHECK",
     "REPORT_DELAY","CONNECT_TIMEOUT","MAX_ATTEMPTS","FAILED_TTL",
@@ -567,7 +568,7 @@ local SAVED_KEYS = {
 
 teleportSnapshot = function()
     local data = {}
-    for _, key in ipairs(SAVED_KEYS) do data[key] = CONFIG[key] end
+    for _, key in ipairs(HopperData.SAVED_KEYS) do data[key] = CONFIG[key] end
     data.LAST_ACTIVE_MODE = lastMode
     data.MODE = lastMode
     return HttpService:JSONEncode(data)
@@ -575,7 +576,7 @@ end
 
 function applySavedData(data, source)
     if type(data) ~= "table" then return false end
-    for _, key in ipairs(SAVED_KEYS) do
+    for _, key in ipairs(HopperData.SAVED_KEYS) do
         if data[key] ~= nil then CONFIG[key] = data[key] end
     end
     local savedMode = data.LAST_ACTIVE_MODE
@@ -603,7 +604,7 @@ function loadSaved()
     pcall(function() envData = PERSIST_ENV.BSS_HOPPER_SAVED_CONFIG end)
     applySavedData(envData, "память executor")
     if not HAS_FS then return envData end
-    local ok, content = pcall(readfile, SAVE_FILE)
+    local ok, content = pcall(readfile, HopperData.SAVE_FILE)
     if not ok or not content or content == "" then return envData end
     local ok2, data = pcall(function() return HttpService:JSONDecode(content) end)
     if not ok2 or type(data) ~= "table" then return envData end
@@ -615,16 +616,16 @@ loadSaved()
 -- ══════════════════════════════════════════════════════════════════════
 --  СИСТЕМА КОНФИГУРАЦИЙ И ПРИВЯЗКИ К НИКАМ (PROFILE / NICK-BIND ENGINE)
 -- ══════════════════════════════════════════════════════════════════════
-local CFG_PREFIX = "bss_hopper_cfg_"
-local BIND_FILE = "bss_hopper_nick_binds.json"
-local INDEX_FILE = "bss_hopper_cfg_list.json"
+HopperData.CFG_PREFIX = "bss_hopper_cfg_"
+HopperData.BIND_FILE = "bss_hopper_nick_binds.json"
+HopperData.INDEX_FILE = "bss_hopper_cfg_list.json"
 local currentActiveConfig = "default"
 local nickBinds = {}
 local syncGuiWithConfig = nil
 
 local function loadNickBinds()
     if not HAS_FS then return {} end
-    local ok, content = pcall(readfile, BIND_FILE)
+    local ok, content = pcall(readfile, HopperData.BIND_FILE)
     if ok and content and content ~= "" then
         local okJ, data = pcall(function() return HttpService:JSONDecode(content) end)
         if okJ and type(data) == "table" then
@@ -640,7 +641,7 @@ local function saveNickBinds()
     if not HAS_FS then return false end
     local ok, json = pcall(function() return HttpService:JSONEncode(nickBinds) end)
     if ok and json then
-        return pcall(writefile, BIND_FILE, json)
+        return pcall(writefile, HopperData.BIND_FILE, json)
     end
     return false
 end
@@ -656,7 +657,7 @@ local function getSavedConfigList()
     end
 
     if HAS_FS then
-        local ok, content = pcall(readfile, INDEX_FILE)
+        local ok, content = pcall(readfile, HopperData.INDEX_FILE)
         if ok and content and content ~= "" then
             local okJ, arr = pcall(function() return HttpService:JSONDecode(content) end)
             if okJ and type(arr) == "table" then
@@ -681,7 +682,7 @@ local function saveConfigList(list)
     if not HAS_FS then return end
     pcall(function()
         local json = HttpService:JSONEncode(list)
-        writefile(INDEX_FILE, json)
+        writefile(HopperData.INDEX_FILE, json)
     end)
 end
 
@@ -690,7 +691,7 @@ local function saveNamedConfig(cfgName)
     if cfgName == "" then return false, "Введите корректное имя конфига!" end
 
     local data = {}
-    for _, key in ipairs(SAVED_KEYS) do data[key] = CONFIG[key] end
+    for _, key in ipairs(HopperData.SAVED_KEYS) do data[key] = CONFIG[key] end
     local valid = { searcher=true, looter=true, solo=true }
     data.MODE = valid[lastMode] and lastMode or (valid[CONFIG.MODE] and CONFIG.MODE or "searcher")
     data.LAST_ACTIVE_MODE = data.MODE
@@ -708,7 +709,7 @@ local function saveNamedConfig(cfgName)
     local encoded, json = pcall(function() return HttpService:JSONEncode(data) end)
     if not encoded then return false, "Ошибка кодирования JSON" end
 
-    local ok = pcall(writefile, CFG_PREFIX .. cfgName .. ".json", json)
+    local ok = pcall(writefile, HopperData.CFG_PREFIX .. cfgName .. ".json", json)
     if not ok then return false, "Ошибка записи файла" end
 
     local list = getSavedConfigList()
@@ -727,7 +728,7 @@ local function loadNamedConfig(cfgName)
 
     local data = nil
     if HAS_FS then
-        local ok, content = pcall(readfile, CFG_PREFIX .. cfgName .. ".json")
+        local ok, content = pcall(readfile, HopperData.CFG_PREFIX .. cfgName .. ".json")
         if ok and content and content ~= "" then
             local okJ, decoded = pcall(function() return HttpService:JSONDecode(content) end)
             if okJ and type(decoded) == "table" then
@@ -760,7 +761,7 @@ local function deleteNamedConfig(cfgName)
     if cfgName == "" or cfgName == "default" then return false, "Нельзя удалить стандартный конфиг" end
 
     if HAS_FS and type(delfile) == "function" then
-        pcall(delfile, CFG_PREFIX .. cfgName .. ".json")
+        pcall(delfile, HopperData.CFG_PREFIX .. cfgName .. ".json")
     end
 
     local list = getSavedConfigList()
@@ -1131,7 +1132,7 @@ if CONFIG.POTATO_MODE or CONFIG.DISABLE_3D_RENDERING then applyPotatoMode(true) 
 
 saveNow = function()
     local data = {}
-    for _, key in ipairs(SAVED_KEYS) do data[key] = CONFIG[key] end
+    for _, key in ipairs(HopperData.SAVED_KEYS) do data[key] = CONFIG[key] end
     local valid = { searcher=true, looter=true, solo=true }
     data.MODE = valid[lastMode] and lastMode or (valid[CONFIG.MODE] and CONFIG.MODE or "searcher")
     data.LAST_ACTIVE_MODE = data.MODE
@@ -1142,7 +1143,7 @@ saveNow = function()
     if not HAS_FS then return cacheOk end
     local encoded, json = pcall(function() return HttpService:JSONEncode(data) end)
     if not encoded then return false end
-    return pcall(writefile, SAVE_FILE, json)
+    return pcall(writefile, HopperData.SAVE_FILE, json)
 end
 function flushSettings()
     if applySettings then pcall(applySettings) end
@@ -1306,11 +1307,11 @@ function isSproutAlive(sprout, anchorPos)
     return false
 end
 
-local TOKEN_POS_CACHE = setmetatable({}, { __mode = "k" })
+HopperData.TOKEN_POS_CACHE = setmetatable({}, { __mode = "k" })
 
 function _rawWorldPos(obj)
     if not obj then return nil end
-    local cached = TOKEN_POS_CACHE[obj]
+    local cached = HopperData.TOKEN_POS_CACHE[obj]
     if cached and obj.Parent then return cached end
 
     local p = nil
@@ -1334,17 +1335,17 @@ function _rawWorldPos(obj)
         end
     end
 
-    if p then TOKEN_POS_CACHE[obj] = p end
+    if p then HopperData.TOKEN_POS_CACHE[obj] = p end
     return p
 end
 
 function worldPos(obj)
     if not obj then return nil end
-    local cached = TOKEN_POS_CACHE[obj]
+    local cached = HopperData.TOKEN_POS_CACHE[obj]
     if cached and obj.Parent then return cached end
     local ok, p = pcall(_rawWorldPos, obj)
     if ok and p then
-        TOKEN_POS_CACHE[obj] = p
+        HopperData.TOKEN_POS_CACHE[obj] = p
         return p
     end
     return nil
@@ -1493,25 +1494,25 @@ end
 
 local isReroutingFlight = false
 
-local UPPER_15_BEE_FIELDS = {
+HopperData.UPPER_15_BEE_FIELDS = {
     ["pine tree forest"] = true,
     ["pumpkin patch"] = true,
     ["cactus field"] = true,
 }
 
-local LOWER_10_BEE_FIELDS = {
+HopperData.LOWER_10_BEE_FIELDS = {
     ["pineapple patch"] = true,
     ["stump field"] = true,
 }
 
 function isUpper15BeeField(posOrName)
     if typeof(posOrName) == "string" then
-        return UPPER_15_BEE_FIELDS[string.lower(posOrName)] == true
+        return HopperData.UPPER_15_BEE_FIELDS[string.lower(posOrName)] == true
     end
     if typeof(posOrName) == "Vector3" then
         local fName = getFieldForPos(posOrName, 45)
         if fName then
-            return UPPER_15_BEE_FIELDS[string.lower(fName)] == true
+            return HopperData.UPPER_15_BEE_FIELDS[string.lower(fName)] == true
         end
     end
     return false
@@ -1519,12 +1520,12 @@ end
 
 function isLower10BeeField(posOrName)
     if typeof(posOrName) == "string" then
-        return LOWER_10_BEE_FIELDS[string.lower(posOrName)] == true
+        return HopperData.LOWER_10_BEE_FIELDS[string.lower(posOrName)] == true
     end
     if typeof(posOrName) == "Vector3" then
         local fName = getFieldForPos(posOrName, 45)
         if fName then
-            return LOWER_10_BEE_FIELDS[string.lower(fName)] == true
+            return HopperData.LOWER_10_BEE_FIELDS[string.lower(fName)] == true
         end
     end
     return false
@@ -1801,7 +1802,7 @@ end)
 -- ══════════════════════════════════════════════════════════════════════
 --  PUFFSHROOMS
 -- ══════════════════════════════════════════════════════════════════════
-local PUFF_RARITY_PRIORITY = { common=1, rare=2, epic=3, legendary=4, mythic=5 }
+HopperData.PUFF_RARITY_PRIORITY = { common=1, rare=2, epic=3, legendary=4, mythic=5 }
 local puffReported = {}
 
 function puffTextOf(root)
@@ -2030,7 +2031,7 @@ local function getPlayerHoney()
     return 0
 end
 
-local ULTRA_RARE_ITEMS = {
+HopperData.ULTRA_RARE_ITEMS = {
     ["Mythic Egg"] = true,
     ["Star Egg"] = true,
     ["Gifted Silver Egg"] = true,
@@ -2047,10 +2048,10 @@ local ULTRA_RARE_ITEMS = {
     ["Night Bell"] = true,
 }
 
-local LOOT_HISTORY = {}
+HopperData.LOOT_HISTORY = {}
 local updateLootedUI = nil
 
-local LOOT_REPORT_STATS = {
+HopperData.LOOT_REPORT_STATS = {
     startTime = os.clock(),
     lastReportTime = os.clock(),
     startHoney = 0,
@@ -2082,29 +2083,29 @@ function addLootHistory(text, item, rarity)
         item = item,
         rarity = rarity or "normal"
     }
-    table.insert(LOOT_HISTORY, 1, entry)
-    if #LOOT_HISTORY > 80 then table.remove(LOOT_HISTORY) end
+    table.insert(HopperData.LOOT_HISTORY, 1, entry)
+    if #HopperData.LOOT_HISTORY > 80 then table.remove(HopperData.LOOT_HISTORY) end
     if updateLootedUI then pcall(updateLootedUI) end
 end
 
 function recordSproutPopped(rarity, fieldName)
     local r = string.lower(tostring(rarity or "basic"))
-    LOOT_REPORT_STATS.sprouts = (LOOT_REPORT_STATS.sprouts or 0) + 1
-    if not LOOT_REPORT_STATS.sproutsByRarity then
-        LOOT_REPORT_STATS.sproutsByRarity = {}
+    HopperData.LOOT_REPORT_STATS.sprouts = (HopperData.LOOT_REPORT_STATS.sprouts or 0) + 1
+    if not HopperData.LOOT_REPORT_STATS.sproutsByRarity then
+        HopperData.LOOT_REPORT_STATS.sproutsByRarity = {}
     end
-    LOOT_REPORT_STATS.sproutsByRarity[r] = (LOOT_REPORT_STATS.sproutsByRarity[r] or 0) + 1
+    HopperData.LOOT_REPORT_STATS.sproutsByRarity[r] = (HopperData.LOOT_REPORT_STATS.sproutsByRarity[r] or 0) + 1
     local fStr = fieldName and (" in " .. tostring(fieldName)) or ""
     addLootHistory(string.format("🌱 Popped %s Sprout%s", string.upper(r), fStr), r, r)
 end
 
 function recordViciousDefeated(kind, fieldName)
     local k = string.lower(tostring(kind or "wild"))
-    LOOT_REPORT_STATS.vicious = (LOOT_REPORT_STATS.vicious or 0) + 1
-    if not LOOT_REPORT_STATS.viciousByKind then
-        LOOT_REPORT_STATS.viciousByKind = {}
+    HopperData.LOOT_REPORT_STATS.vicious = (HopperData.LOOT_REPORT_STATS.vicious or 0) + 1
+    if not HopperData.LOOT_REPORT_STATS.viciousByKind then
+        HopperData.LOOT_REPORT_STATS.viciousByKind = {}
     end
-    LOOT_REPORT_STATS.viciousByKind[k] = (LOOT_REPORT_STATS.viciousByKind[k] or 0) + 1
+    HopperData.LOOT_REPORT_STATS.viciousByKind[k] = (HopperData.LOOT_REPORT_STATS.viciousByKind[k] or 0) + 1
     local fStr = fieldName and (" in " .. tostring(fieldName)) or ""
     addLootHistory(string.format("🐝 Defeated %s Vicious Bee%s", string.upper(k), fStr), k, "vicious")
 end
@@ -2112,9 +2113,9 @@ end
 function recordLootItem(name, count)
     if not name or name == "" then return end
     count = count or 1
-    LOOT_REPORT_STATS.items[name] = (LOOT_REPORT_STATS.items[name] or 0) + count
-    LOOT_REPORT_STATS.periodItems[name] = (LOOT_REPORT_STATS.periodItems[name] or 0) + count
-    local isUltra = ULTRA_RARE_ITEMS[name] == true
+    HopperData.LOOT_REPORT_STATS.items[name] = (HopperData.LOOT_REPORT_STATS.items[name] or 0) + count
+    HopperData.LOOT_REPORT_STATS.periodItems[name] = (HopperData.LOOT_REPORT_STATS.periodItems[name] or 0) + count
+    local isUltra = HopperData.ULTRA_RARE_ITEMS[name] == true
     addLootHistory(string.format("+%d %s", count, name), name, isUltra and "ultra" or "normal")
 
     if isUltra and CONFIG.ALERT_ULTRA_RARE_ITEMS ~= false then
@@ -2134,7 +2135,7 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 --  ЛОКАЛЬНАЯ ОЧЕРЕДЬ ЦЕЛЕЙ ДЛЯ РЕЖИМА "ONLY YOU"
 -- ══════════════════════════════════════════════════════════════════════
-local LOCAL_QUEUE_FILE = "bss_local_queue.json"
+HopperData.LOCAL_QUEUE_FILE = "bss_local_queue.json"
 local localVisitedTasks = {}
 
 function isTaskVisited(jobId)
@@ -2156,7 +2157,7 @@ end
 
 function removeLocalQueueTarget(jobId)
     if not HAS_FS or not jobId then return end
-    local ok, content = pcall(readfile, LOCAL_QUEUE_FILE)
+    local ok, content = pcall(readfile, HopperData.LOCAL_QUEUE_FILE)
     if not ok or not content or content == "" then return end
     local okD, list = pcall(function() return HttpService:JSONDecode(content) end)
     if not okD or type(list) ~= "table" then return end
@@ -2167,13 +2168,13 @@ function removeLocalQueueTarget(jobId)
             table.insert(updated, item)
         end
     end
-    pcall(writefile, LOCAL_QUEUE_FILE, HttpService:JSONEncode(updated))
+    pcall(writefile, HopperData.LOCAL_QUEUE_FILE, HttpService:JSONEncode(updated))
 end
 
 function writeLocalQueueTarget(targetData)
     if not HAS_FS or not targetData then return end
     local list = {}
-    local ok, content = pcall(readfile, LOCAL_QUEUE_FILE)
+    local ok, content = pcall(readfile, HopperData.LOCAL_QUEUE_FILE)
     if ok and content and content ~= "" then
         local okD, d = pcall(function() return HttpService:JSONDecode(content) end)
         if okD and type(d) == "table" then list = d end
@@ -2187,12 +2188,12 @@ function writeLocalQueueTarget(targetData)
     end
     targetData.timestamp = now
     table.insert(filtered, 1, targetData)
-    pcall(writefile, LOCAL_QUEUE_FILE, HttpService:JSONEncode(filtered))
+    pcall(writefile, HopperData.LOCAL_QUEUE_FILE, HttpService:JSONEncode(filtered))
 end
 
 function readLocalQueueTarget(targetType, filterFn)
     if not HAS_FS then return nil end
-    local ok, content = pcall(readfile, LOCAL_QUEUE_FILE)
+    local ok, content = pcall(readfile, HopperData.LOCAL_QUEUE_FILE)
     if not ok or not content or content == "" then return nil end
     local okD, list = pcall(function() return HttpService:JSONDecode(content) end)
     if not okD or type(list) ~= "table" then return nil end
@@ -2250,8 +2251,8 @@ function pollTelegramUpdates()
 
             if cmd == "/status" then
                 local curHoney = getPlayerHoney()
-                local totalHoney = math.max(0, curHoney - (LOOT_REPORT_STATS.startHoney > 0 and LOOT_REPORT_STATS.startHoney or curHoney))
-                local uptimeMins = math.floor((os.clock() - LOOT_REPORT_STATS.startTime) / 60)
+                local totalHoney = math.max(0, curHoney - (HopperData.LOOT_REPORT_STATS.startHoney > 0 and HopperData.LOOT_REPORT_STATS.startHoney or curHoney))
+                local uptimeMins = math.floor((os.clock() - HopperData.LOOT_REPORT_STATS.startTime) / 60)
                 local hours = math.floor(uptimeMins / 60)
                 local mins = uptimeMins % 60
                 local ping = 0
@@ -2275,13 +2276,13 @@ function pollTelegramUpdates()
                     string.sub(tostring(game.JobId), 1, 10) .. "...",
                     ping, hours, mins,
                     formatNumber(totalHoney),
-                    LOOT_REPORT_STATS.sprouts or 0,
-                    (LOOT_REPORT_STATS.sproutsByRarity and LOOT_REPORT_STATS.sproutsByRarity.supreme) or 0,
-                    (LOOT_REPORT_STATS.sproutsByRarity and LOOT_REPORT_STATS.sproutsByRarity.moon) or 0,
-                    LOOT_REPORT_STATS.vicious or 0,
-                    LOOT_REPORT_STATS.windy or 0,
-                    (LOOT_REPORT_STATS.items and LOOT_REPORT_STATS.items["Stinger"]) or 0,
-                    (LOOT_REPORT_STATS.items and LOOT_REPORT_STATS.items["Star Jelly"]) or 0
+                    HopperData.LOOT_REPORT_STATS.sprouts or 0,
+                    (HopperData.LOOT_REPORT_STATS.sproutsByRarity and HopperData.LOOT_REPORT_STATS.sproutsByRarity.supreme) or 0,
+                    (HopperData.LOOT_REPORT_STATS.sproutsByRarity and HopperData.LOOT_REPORT_STATS.sproutsByRarity.moon) or 0,
+                    HopperData.LOOT_REPORT_STATS.vicious or 0,
+                    HopperData.LOOT_REPORT_STATS.windy or 0,
+                    (HopperData.LOOT_REPORT_STATS.items and HopperData.LOOT_REPORT_STATS.items["Stinger"]) or 0,
+                    (HopperData.LOOT_REPORT_STATS.items and HopperData.LOOT_REPORT_STATS.items["Star Jelly"]) or 0
                 )
                 sendTelegramMessage(sText)
 
@@ -2320,26 +2321,26 @@ function sendPeriodicLootReport()
     if not hasDiscord and not hasTg then return end
 
     local curHoney = getPlayerHoney()
-    if LOOT_REPORT_STATS.startHoney == 0 and curHoney > 0 then
-        LOOT_REPORT_STATS.startHoney = curHoney
-        LOOT_REPORT_STATS.lastHoney = curHoney
+    if HopperData.LOOT_REPORT_STATS.startHoney == 0 and curHoney > 0 then
+        HopperData.LOOT_REPORT_STATS.startHoney = curHoney
+        HopperData.LOOT_REPORT_STATS.lastHoney = curHoney
     end
-    local periodHoney = math.max(0, curHoney - LOOT_REPORT_STATS.lastHoney)
-    local totalHoney = math.max(0, curHoney - LOOT_REPORT_STATS.startHoney)
-    LOOT_REPORT_STATS.lastHoney = curHoney
+    local periodHoney = math.max(0, curHoney - HopperData.LOOT_REPORT_STATS.lastHoney)
+    local totalHoney = math.max(0, curHoney - HopperData.LOOT_REPORT_STATS.startHoney)
+    HopperData.LOOT_REPORT_STATS.lastHoney = curHoney
 
     local intervalMins = math.max(1, tonumber(CONFIG.PERIODIC_REPORT_INTERVAL) or 15)
-    local elapsedMins = math.floor((os.clock() - LOOT_REPORT_STATS.startTime) / 60)
+    local elapsedMins = math.floor((os.clock() - HopperData.LOOT_REPORT_STATS.startTime) / 60)
 
     local itemLines = {}
-    for name, cnt in pairs(LOOT_REPORT_STATS.periodItems) do
+    for name, cnt in pairs(HopperData.LOOT_REPORT_STATS.periodItems) do
         if cnt > 0 then
             table.insert(itemLines, string.format("• %s: +%d", name, cnt))
         end
     end
     table.sort(itemLines)
     local itemsText = (#itemLines > 0) and table.concat(itemLines, "\n") or "• За этот период редких предметов не выпадало"
-    LOOT_REPORT_STATS.periodItems = {}
+    HopperData.LOOT_REPORT_STATS.periodItems = {}
 
     local desc = string.format(
         "📊 **Отчет о фарме за последние %d мин** (Всего в игре: %d мин)\n\n" ..
@@ -2349,8 +2350,8 @@ function sendPeriodicLootReport()
         "💎 **Добытые ресурсы за период:**\n%s",
         intervalMins, elapsedMins,
         formatNumber(periodHoney), formatNumber(totalHoney),
-        LOOT_REPORT_STATS.sprouts or 0, LOOT_REPORT_STATS.vicious or 0, LOOT_REPORT_STATS.windy or 0,
-        LOOT_REPORT_STATS.meteors or 0, LOOT_REPORT_STATS.planters or 0,
+        HopperData.LOOT_REPORT_STATS.sprouts or 0, HopperData.LOOT_REPORT_STATS.vicious or 0, HopperData.LOOT_REPORT_STATS.windy or 0,
+        HopperData.LOOT_REPORT_STATS.meteors or 0, HopperData.LOOT_REPORT_STATS.planters or 0,
         itemsText
     )
 
@@ -2364,8 +2365,8 @@ task.spawn(function()
         if not alive() then return end
         local intervalMins = math.max(1, tonumber(CONFIG.PERIODIC_REPORT_INTERVAL) or 15)
         local now = os.clock()
-        if CONFIG.PERIODIC_REPORT_ENABLED ~= false and (now - LOOT_REPORT_STATS.lastReportTime >= intervalMins * 60) then
-            LOOT_REPORT_STATS.lastReportTime = now
+        if CONFIG.PERIODIC_REPORT_ENABLED ~= false and (now - HopperData.LOOT_REPORT_STATS.lastReportTime >= intervalMins * 60) then
+            HopperData.LOOT_REPORT_STATS.lastReportTime = now
             pcall(sendPeriodicLootReport)
         end
         if CONFIG.TELEGRAM_BOT_POLLING ~= false and CONFIG.TELEGRAM_BOT_TOKEN ~= "" and CONFIG.TELEGRAM_CHAT_ID ~= "" then
@@ -2378,7 +2379,7 @@ end)
 -- ══════════════════════════════════════════════════════════════════════
 --  АВТО-БУСТЫ ИЗ ИНВЕНТАРЯ ДЛЯ EPIC+ ГРИБОВ
 -- ══════════════════════════════════════════════════════════════════════
-local BOOST_ITEM_NAMES = {
+HopperData.BOOST_ITEM_NAMES = {
     "Glitter", "Red Extract", "Blue Extract", "Oil",
     "Enzymes", "Glue", "Tropical Drink", "Purple Potion", "Super Smoothie"
 }
@@ -2392,7 +2393,7 @@ function autoUseBoostItems()
 
     local selected = CONFIG.PUFF_SELECTED_BOOSTS or {}
     local now = os.clock()
-    for _, item in ipairs(BOOST_ITEM_NAMES) do
+    for _, item in ipairs(HopperData.BOOST_ITEM_NAMES) do
         if selected[item] ~= false then
             if not lastBoostUsedAt[item] or (now - lastBoostUsedAt[item] > 70) then
                 pcall(function()
@@ -2411,7 +2412,7 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 function fightPuffshroom(puffRoot, rarity, level)
     if not puffRoot or not puffRoot.Parent then return false end
-    local pName = RARITY_LABEL[rarity] or rarity or "гриб"
+    local pName = HopperData.RARITY_LABEL[rarity] or rarity or "гриб"
     log("Puffshrooms", string.format("Начинаю бой с грибом: %s (Уровень: %d)...", pName, level or 1))
 
     -- Авто-использование бустов из инвентаря для Epic, Legendary, Mythic грибов
@@ -2712,7 +2713,7 @@ function fightWindyBee(windy)
 
     log("Windy", "Windy Bee повержена или исчезла! Сбор Cloud Vials и жетонов 8 секунд...")
     collectTokensFor(8, function() return not alive() end, lastActiveTargetPos)
-    LOOT_REPORT_STATS.windy = (LOOT_REPORT_STATS.windy or 0) + 1
+    HopperData.LOOT_REPORT_STATS.windy = (HopperData.LOOT_REPORT_STATS.windy or 0) + 1
     notifyAllWebhooks("Windy Bee залутана!", "Фаза Windy Bee завершена, собраны Cloud Vials и жетоны.", "00f5a0")
     return true
 end
@@ -2892,7 +2893,7 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 --  ПЛАНТАТОРЫ (14 ТИПОВ: СБОР ПО % И АВТО-ПОСАДКА НА ПОЛЕ)
 -- ══════════════════════════════════════════════════════════════════════
-local ALL_PLANTER_TYPES = {
+HopperData.ALL_PLANTER_TYPES = {
     "Paper Planter",
     "Plastic Planter",
     "Candy Planter",
@@ -2909,14 +2910,14 @@ local ALL_PLANTER_TYPES = {
     "The Planter of Plenty",
 }
 
-local ALL_BSS_FIELDS = {
+HopperData.ALL_BSS_FIELDS = {
     "Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field",
     "Clover Field", "Strawberry Field", "Spider Field", "Bamboo Field",
     "Pineapple Patch", "Stump Field", "Cactus Field", "Pumpkin Patch",
     "Pine Tree Forest", "Rose Field", "Mountain Top Field", "Coconut Field", "Pepper Patch"
 }
 
-local ATLAS_PLANTER_INFO = {
+HopperData.ATLAS_PLANTER_INFO = {
 	["Paper Planter"] = 1,
 	["Ticket Planter"] = 2,
 	["Sticker Planter"] = 3,
@@ -3056,7 +3057,7 @@ local ATLAS_PLANTER_INFO = {
 		["Petal Planter"] = { field = "Dandelion Field", cooldown = 2628000 },
 	},
 }
-local ATLAS_PLANTER_DEFAULTS = {
+HopperData.ATLAS_PLANTER_DEFAULTS = {
 		enabled = false,
 		method = "Manual",
 		manual = {
@@ -3202,7 +3203,7 @@ local ATLAS_PLANTER_DEFAULTS = {
 			causticwaxp = false,
 		},
 	}
-local ATLAS_NECTAR_ICONS = {
+HopperData.ATLAS_NECTAR_ICONS = {
 			["8137322789"] = "Comforting",
 			["8137317537"] = "Motivating",
 			["8137320184"] = "Satisfying",
@@ -3241,7 +3242,7 @@ local function atlasPlanterCfg()
             end
         end
     end
-    merge(CONFIG.ATLAS_PLANTERS,ATLAS_PLANTER_DEFAULTS)
+    merge(CONFIG.ATLAS_PLANTERS,HopperData.ATLAS_PLANTER_DEFAULTS)
     return CONFIG.ATLAS_PLANTERS
 end
 CONFIG.AUTO_HARVEST_PLANTERS=atlasPlanterCfg().enabled
@@ -3301,7 +3302,7 @@ local function currentNectars()
     if not pg then return result end
     for i,obj in ipairs(pg:GetDescendants()) do
         if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
-            local name=ATLAS_NECTAR_ICONS[string.match(obj.Image,"%d+")]
+            local name=HopperData.ATLAS_NECTAR_ICONS[string.match(obj.Image,"%d+")]
             local bg=obj.Parent
             local bar=bg and bg:FindFirstChild("Bar")
             if name and bar and bar:IsA("GuiObject") then result[string.lower(name)]=bar.Size.Y.Scale*24 end
@@ -3332,7 +3333,7 @@ local function harvestAtlasPlanter(planter)
         repeat task.wait(0.2) until not alive() or not planterPresent(planter.actorID) or os.clock()>=untilAt
     end
     if not alive() or planterPresent(planter.actorID) then return false end
-    LOOT_REPORT_STATS.planters=(LOOT_REPORT_STATS.planters or 0)+1
+    HopperData.LOOT_REPORT_STATS.planters=(HopperData.LOOT_REPORT_STATS.planters or 0)+1
     collectTokensFor(planter.name=="The Planter Of Plenty" and 50 or 40,function() return not alive() end,planter.position,true)
     return true
 end
@@ -3357,7 +3358,7 @@ local function harvestDue(p,cfg)
     if cfg.ignoresmoking and p.smoking then return false end
     if p.ready then return true end
     if cfg.harvestatpercentage and p.percent>=(tonumber(cfg.harvestat) or 100) then return true end
-    local hours=ATLAS_PLANTER_INFO[p.name]
+    local hours=HopperData.ATLAS_PLANTER_INFO[p.name]
     return cfg.harvestaftertime and type(hours)=="number" and p.growth*hours>=(tonumber(cfg.timetoharvest) or 2)
 end
 local function slotFor(cfg,name)
@@ -3381,7 +3382,7 @@ function managePlanters()
                 if harvestAtlasPlanter(p) then
                     harvested=true
                     if method=="Manual" then harvestCfg.lastfield=p.field end
-                    for key,fields in pairs(ATLAS_PLANTER_INFO) do
+                    for key,fields in pairs(HopperData.ATLAS_PLANTER_INFO) do
                         if type(fields)=="table" and table.find(fields,p.field) then cfg.nectar[key.."lastfield"]=p.field end
                     end
                 end
@@ -3423,12 +3424,12 @@ function managePlanters()
                 for _,candidate in ipairs(candidates) do
                     local key=candidate.key
                     local count=0
-                    for _,p in ipairs(active) do if table.find(ATLAS_PLANTER_INFO[key],p.field) then count+=1 end end
+                    for _,p in ipairs(active) do if table.find(HopperData.ATLAS_PLANTER_INFO[key],p.field) then count+=1 end end
                     if count==0 or (count==1 and candidate.level<candidate.min) then
                         local best,bestField,bestScore=nil,nil,-1
-                        for _,field in ipairs(ATLAS_PLANTER_INFO[key]) do
+                        for _,field in ipairs(HopperData.ATLAS_PLANTER_INFO[key]) do
                             if not (n.blacklistedfields and n.blacklistedfields[field]) and (n.ignorefielddeg or n[key.."lastfield"]~=field) then
-                                for name,data in pairs(ATLAS_PLANTER_INFO.planters) do
+                                for name,data in pairs(HopperData.ATLAS_PLANTER_INFO.planters) do
                                     if n.allowedplanters and n.allowedplanters[name] and inventory[name] and not occupied(name,field) then
                                         local score=(data.NectarTypes[key] or 0)+(data.GrowthFields[field] or 0)
                                         if score>bestScore then best,bestField,bestScore=name,field,score end
@@ -3477,14 +3478,14 @@ end
 
 function findEligiblePuffshrooms()
     local results = {}
-    local minR = PUFF_RARITY_PRIORITY[CONFIG.PUFF_MIN_RARITY] or 1
+    local minR = HopperData.PUFF_RARITY_PRIORITY[CONFIG.PUFF_MIN_RARITY] or 1
     local minLvl = tonumber(CONFIG.PUFF_MIN_LEVEL) or 1
     local maxLvl = tonumber(CONFIG.PUFF_MAX_LEVEL) or 25
 
     for _, entry in ipairs(findPuffshrooms()) do
         local lk = "PUFF_MIN_LEVEL_" .. string.upper(entry.rarity)
         local minL = math.clamp(tonumber(CONFIG[lk]) or 0, 0, 30)
-        if (PUFF_RARITY_PRIORITY[entry.rarity] or 0) >= minR 
+        if (HopperData.PUFF_RARITY_PRIORITY[entry.rarity] or 0) >= minR 
             and entry.level >= minL 
             and entry.level >= minLvl 
             and entry.level <= maxLvl then
@@ -3504,7 +3505,7 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 --  VICIOUS BEE (ШИП + РОУГ/ДИКИЙ ВИЦИУС, БЕЗ АТАКИ ПЧЕЛ ИГРОКОВ)
 -- ══════════════════════════════════════════════════════════════════════
-local VICIOUS_FIELD_ORDER = {
+HopperData.VICIOUS_FIELD_ORDER = {
     ["clover field"] = 1, ["spider field"] = 2, ["cactus field"] = 3,
     ["mountain top field"] = 4, ["pepper patch"] = 5,
 }
@@ -3558,7 +3559,7 @@ function isViciousFieldAllowed(obj)
     end
     if type(field) ~= "string" or field == "" then return false end
     local normalized = string.lower(field):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-    local idx = VICIOUS_FIELD_ORDER[normalized]
+    local idx = HopperData.VICIOUS_FIELD_ORDER[normalized]
     if not idx then return false end
     local first = math.clamp(math.floor(tonumber(CONFIG.VICIOUS_FIELD_FROM) or 1), 1, 5)
     local last = math.clamp(math.floor(tonumber(CONFIG.VICIOUS_FIELD_TO) or 5), 1, 5)
@@ -3933,7 +3934,7 @@ safeConnect(Players, "PlayerAdded", function(newPlr)
     end
 end, "friend_evacuate")
 
-local SERVER_CACHE_FILE = "bss_known_servers.json"
+HopperData.SERVER_CACHE_FILE = "bss_known_servers.json"
 local serverPoolCache = {}
 local lastServerFetchAt = 0
 
@@ -3941,8 +3942,8 @@ local function loadKnownServersFromDisk()
     pcall(function()
         if _G.BSS_KNOWN_SERVERS and type(_G.BSS_KNOWN_SERVERS) == "table" and #_G.BSS_KNOWN_SERVERS > 0 then
             serverPoolCache = _G.BSS_KNOWN_SERVERS
-        elseif HAS_FS and isfile and isfile(SERVER_CACHE_FILE) then
-            local raw = readfile(SERVER_CACHE_FILE)
+        elseif HAS_FS and isfile and isfile(HopperData.SERVER_CACHE_FILE) then
+            local raw = readfile(HopperData.SERVER_CACHE_FILE)
             local decoded = HttpService:JSONDecode(raw)
             if type(decoded) == "table" and #decoded > 0 then
                 serverPoolCache = decoded
@@ -3956,7 +3957,7 @@ local function saveKnownServersToDisk()
     pcall(function()
         _G.BSS_KNOWN_SERVERS = serverPoolCache
         if HAS_FS and writefile and #serverPoolCache > 0 then
-            writefile(SERVER_CACHE_FILE, HttpService:JSONEncode(serverPoolCache))
+            writefile(HopperData.SERVER_CACHE_FILE, HttpService:JSONEncode(serverPoolCache))
         end
     end)
 end
@@ -4082,7 +4083,7 @@ end
 
 -- Черный список последних посещенных серверов (Blacklist до 1000 серверов, изолирован для каждого аккаунта)
 local visitedGlobalKey = "BSS_VISITED_" .. tostring(player and player.UserId or "local")
-local VISITED_SERVERS_FILE = "bss_visited_" .. tostring(player and player.UserId or "local") .. ".json"
+HopperData.VISITED_SERVERS_FILE = "bss_visited_" .. tostring(player and player.UserId or "local") .. ".json"
 local recentVisitedServers = {}
 local visitedServersSet = {}
 
@@ -4115,7 +4116,7 @@ do
         if cycle>ServerSync.cycle or data.count==1000 then
             recentVisitedServers={}; visitedServersSet={}
             _G[visitedGlobalKey]=recentVisitedServers
-            if HAS_FS then pcall(writefile,VISITED_SERVERS_FILE,"[]") end
+            if HAS_FS then pcall(writefile,HopperData.VISITED_SERVERS_FILE,"[]") end
         end
         ServerSync.cycle=cycle; ServerSync.count=tonumber(data.count) or 0
         ServerSync.history={}; ServerSync.blocked={}
@@ -4194,8 +4195,8 @@ function loadRecentVisited()
     pcall(function()
         if _G[visitedGlobalKey] and type(_G[visitedGlobalKey]) == "table" then
             recentVisitedServers = _G[visitedGlobalKey]
-        elseif HAS_FS and isfile and isfile(VISITED_SERVERS_FILE) then
-            local raw = readfile(VISITED_SERVERS_FILE)
+        elseif HAS_FS and isfile and isfile(HopperData.VISITED_SERVERS_FILE) then
+            local raw = readfile(HopperData.VISITED_SERVERS_FILE)
             local decoded = HttpService:JSONDecode(raw)
             if type(decoded) == "table" then recentVisitedServers = decoded end
         end
@@ -4224,7 +4225,7 @@ function addVisitedServer(jobId)
     _G[visitedGlobalKey] = recentVisitedServers
     pcall(function()
         if HAS_FS and writefile then
-            writefile(VISITED_SERVERS_FILE, HttpService:JSONEncode(recentVisitedServers))
+            writefile(HopperData.VISITED_SERVERS_FILE, HttpService:JSONEncode(recentVisitedServers))
         end
     end)
 end
@@ -4265,7 +4266,7 @@ do
     local function clearHistory()
         recentVisitedServers={}; visitedServersSet={}
         _G[visitedGlobalKey]=recentVisitedServers
-        if HAS_FS then pcall(function() writefile(VISITED_SERVERS_FILE,"[]") end) end
+        if HAS_FS then pcall(function() writefile(HopperData.VISITED_SERVERS_FILE,"[]") end) end
     end
     function recordServerCheck(jobId)
         ServerSync.checked(jobId)
@@ -4576,8 +4577,8 @@ function rejoinSame()
     hopRandom()
 end
 
-local RETRYABLE_TELEPORT_CODES = { [2]=true, [3]=true, [256]=true, [277]=true, [279]=true }
-local MAX_REJOIN_TRIES = 5
+HopperData.RETRYABLE_TELEPORT_CODES = { [2]=true, [3]=true, [256]=true, [277]=true, [279]=true }
+HopperData.MAX_REJOIN_TRIES = 5
 function rejoinRetry(code)
     handleTeleportFailure("code_" .. tostring(code))
 end
@@ -4585,7 +4586,7 @@ end
 function handleTeleportFailure(reason)
     if errorSwap.pending then return end
     if not alive() or recoveryThread or os.clock() < nextRecoveryAt then return end
-    if recoveryAttempts >= MAX_REJOIN_TRIES then return end
+    if recoveryAttempts >= HopperData.MAX_REJOIN_TRIES then return end
     recoveryAttempts += 1
     local delay = math.min(30, 3 * 2^(recoveryAttempts-1))
     nextRecoveryAt = os.clock()+delay
@@ -4593,7 +4594,7 @@ function handleTeleportFailure(reason)
         local ok, err = pcall(function()
             cancelRareTween()
             armTeleportPersistence()
-            log("TP",string.format("Восстановление %d/%d через %dс: %s",recoveryAttempts,MAX_REJOIN_TRIES,delay,tostring(reason)))
+            log("TP",string.format("Восстановление %d/%d через %dс: %s",recoveryAttempts,HopperData.MAX_REJOIN_TRIES,delay,tostring(reason)))
             task.wait(delay)
             if not alive() then return end
             isTeleportInProgress=false
@@ -4710,7 +4711,7 @@ function checkAndBypassError()
             closeDisconnectedClient(nativeCode,nativeMessage); return
         end
     end
-    if not CONFIG.CLOSE_ON_DISCONNECT and (recoveryThread or os.clock()<nextRecoveryAt or recoveryAttempts>=MAX_REJOIN_TRIES) then return end
+    if not CONFIG.CLOSE_ON_DISCONNECT and (recoveryThread or os.clock()<nextRecoveryAt or recoveryAttempts>=HopperData.MAX_REJOIN_TRIES) then return end
     if not CONFIG.CLOSE_ON_DISCONNECT and os.clock() - lastErrorBypass < 2 then return end
 
     local promptGui = nil
@@ -4807,7 +4808,7 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
         closeDisconnectedClient(code,msg); return
     end
     log("TP", "TeleportInitFailed: " .. tostring(result) .. " (" .. tostring(msg) .. ")")
-    if code and RETRYABLE_TELEPORT_CODES[code] then
+    if code and HopperData.RETRYABLE_TELEPORT_CODES[code] then
         task.spawn(rejoinRetry, code); return
     end
     rememberFailure(nil)
@@ -4836,7 +4837,7 @@ end, "game.Close")
 -- ══════════════════════════════════════════════════════════════════════
 --  РАЗНОВИДНОСТИ СПРУТОВ
 -- ══════════════════════════════════════════════════════════════════════
-local RARITY_PRIORITY = {
+HopperData.RARITY_PRIORITY = {
     supreme   = 8,
     mythic    = 7,
     festive   = 7,
@@ -4850,7 +4851,7 @@ local RARITY_PRIORITY = {
     normal    = 1,
     unknown   = 1,
 }
-local RARITY_LABEL = {
+HopperData.RARITY_LABEL = {
     supreme   = "👑 Supreme",
     mythic    = "🌟 Mythic",
     festive   = "🎄 Festive",
@@ -4867,7 +4868,7 @@ function hueOf(color)
     local h, s, v = Color3.toHSV(color); return h or 0, s or 0, v or 0
 end
 
-local RARITY_WORDS = {
+HopperData.RARITY_WORDS = {
     { level="supreme",   words={"supreme"} },
     { level="mythic",    words={"mythic"} },
     { level="festive",   words={"festive"} },
@@ -4881,7 +4882,7 @@ local RARITY_WORDS = {
 function matchWords(text)
     if not text or text == "" then return nil end
     local low = string.lower(text)
-    for _, entry in ipairs(RARITY_WORDS) do
+    for _, entry in ipairs(HopperData.RARITY_WORDS) do
         for _, w in ipairs(entry.words) do
             if string.find(low, w, 1, true) then return entry.level end
         end
@@ -5111,8 +5112,8 @@ function detectRarity(sprout)
 end
 
 function isRarityAtLeast(rarity, minimum)
-    local got = rarity and RARITY_PRIORITY[rarity]
-    local minValue = RARITY_PRIORITY[string.lower(tostring(minimum or "basic"))] or RARITY_PRIORITY.basic
+    local got = rarity and HopperData.RARITY_PRIORITY[rarity]
+    local minValue = HopperData.RARITY_PRIORITY[string.lower(tostring(minimum or "basic"))] or HopperData.RARITY_PRIORITY.basic
     return got ~= nil and got >= minValue
 end
 
@@ -5137,7 +5138,7 @@ function findLootableSprout()
     local function consider(obj)
         if not obj or not isSprout(obj) or not worldPos(obj) then return end
         local eligible, rarity = isSproutEligible(obj)
-        local priority = rarity and RARITY_PRIORITY[rarity] or 0
+        local priority = rarity and HopperData.RARITY_PRIORITY[rarity] or 0
         if eligible and priority > bestPriority then best, bestPriority = obj, priority end
     end
     if freshSprout and freshSprout.Parent then consider(freshSprout) end
@@ -5889,7 +5890,7 @@ end
 
 local atlasConvertCfg
 do
-local ATLAS_CONVERT_DEFAULTS = {
+HopperData.ATLAS_CONVERT_DEFAULTS = {
 		convertHoney = true,
 		convertHoneyAt = 100,
 		convertHiveBalloon = false,
@@ -5914,7 +5915,7 @@ local ATLAS_CONVERT_DEFAULTS = {
 local convertState={fullSince=nil,busy=false,nextTry=0,status="Ready",items={},buffs={},buffObjects={},buffScan=-10,buffRead=-10}
 atlasConvertCfg = function()
     if type(CONFIG.ATLAS_CONVERT)~="table" then CONFIG.ATLAS_CONVERT={} end
-    for key,value in pairs(ATLAS_CONVERT_DEFAULTS) do if CONFIG.ATLAS_CONVERT[key]==nil then CONFIG.ATLAS_CONVERT[key]=value end end
+    for key,value in pairs(HopperData.ATLAS_CONVERT_DEFAULTS) do if CONFIG.ATLAS_CONVERT[key]==nil then CONFIG.ATLAS_CONVERT[key]=value end end
     return CONFIG.ATLAS_CONVERT
 end
 atlasConvertCfg()
@@ -6170,7 +6171,7 @@ end
 
 end -- Convert module scope
 
-local TOKEN_P1 = {
+HopperData.TOKEN_P1 = {
     "ticket", "glitter", "glue", "extract", "star jelly", "magic bean", "bean",
     "royal jelly", "atomic treat", "star treat", "neonberry",
     "moon charm", "whirligig", "egg", "dice", "smoothie",
@@ -6178,7 +6179,7 @@ local TOKEN_P1 = {
     "gumdrop", "gumdrops", "gingerbread", "snowflake", "festive",
     "box frog", "night bell"
 }
-local TOKEN_P2 = {
+HopperData.TOKEN_P2 = {
     "strawberry", "blueberry", "pineapple", "sunflower", "seed",
     "coconut", "bitterberry", "treat", "ant pass", "pollen"
 }
@@ -6212,7 +6213,7 @@ TOKEN_REGISTRY = {
     { id = "honey_tokens", name = "Honey Tokens (Жетоны мёда)", icon = "🍯", keywords = { "honey", "honeydrop", "honeytoken" }, defaultPrio = 0 },
 }
 
-local FAST_RARE_OPTIONS = {
+HopperData.FAST_RARE_OPTIONS = {
     {"Tickets","1674871631"}, {"Sticker","Sticker"}, {"Gold Egg","1471849394"}, {"Diamond Egg","1471850677"},
     {"Mythic Egg","4520739302"}, {"Gifted Gold Egg","1987255318"},
     {"Gifted Diamond Egg","1987257040"}, {"Gifted Mythic Egg","6134473023"},
@@ -6227,9 +6228,9 @@ local FAST_RARE_OPTIONS = {
     {"Magic Bean","2529092020"}, {"Enzymes","2584584968"},
     {"Glitter","2542899798"}, {"Glue","2504978518"}, {"Oil","2545746569"},
 }
-local FAST_RARE_IDS = {}
-for _, option in ipairs(FAST_RARE_OPTIONS) do FAST_RARE_IDS[option[2]]=true end
-local ATLAS_PRIORITY_SPROUT_IDS = {
+HopperData.FAST_RARE_IDS = {}
+for _, option in ipairs(HopperData.FAST_RARE_OPTIONS) do HopperData.FAST_RARE_IDS[option[2]]=true end
+HopperData.ATLAS_PRIORITY_SPROUT_IDS = {
     ["1471848094"] = true, ["1471849394"] = true, ["1471850677"] = true, ["4520739302"] = true,
     ["1987253833"] = true, ["1987257040"] = true, ["1987255318"] = true, ["6134473023"] = true,
     ["8277780065"] = true, ["8277781666"] = true, ["8277783113"] = true, ["8310376128"] = true,
@@ -6244,7 +6245,7 @@ local ATLAS_PRIORITY_SPROUT_IDS = {
 }
 
 -- Известные текстуры предметов BSS (ID -> имя предмета)
-local TOKEN_TEXTURE_MAP = {
+HopperData.TOKEN_TEXTURE_MAP = {
     ["1471850677"] = "diamond egg",
     ["1471849394"] = "gold egg",
     ["1471844391"] = "silver egg",
@@ -6264,9 +6265,9 @@ local TOKEN_TEXTURE_MAP = {
     ["2007780411"] = "micro-converter",
     ["1471850800"] = "mythic egg",
 }
-for spId, _ in pairs(ATLAS_PRIORITY_SPROUT_IDS) do
-    if not TOKEN_TEXTURE_MAP[spId] then
-        TOKEN_TEXTURE_MAP[spId] = "sprout_item"
+for spId, _ in pairs(HopperData.ATLAS_PRIORITY_SPROUT_IDS) do
+    if not HopperData.TOKEN_TEXTURE_MAP[spId] then
+        HopperData.TOKEN_TEXTURE_MAP[spId] = "sprout_item"
     end
 end
 
@@ -6286,8 +6287,8 @@ function buildTokenTextureMap()
                         for _, reg in ipairs(TOKEN_REGISTRY) do
                             for _, kw in ipairs(reg.keywords) do
                                 if string.find(n, kw, 1, true) or string.find(p, kw, 1, true) or string.find(gp, kw, 1, true) then
-                                    TOKEN_TEXTURE_MAP[id] = kw
-                                    TOKEN_TEXTURE_MAP[string.lower(img)] = kw
+                                    HopperData.TOKEN_TEXTURE_MAP[id] = kw
+                                    HopperData.TOKEN_TEXTURE_MAP[string.lower(img)] = kw
                                     break
                                 end
                             end
@@ -6309,8 +6310,8 @@ function buildTokenTextureMap()
                     for _, reg in ipairs(TOKEN_REGISTRY) do
                         for _, kw in ipairs(reg.keywords) do
                             if string.find(n, kw, 1, true) or string.find(p, kw, 1, true) then
-                                TOKEN_TEXTURE_MAP[id] = kw
-                                TOKEN_TEXTURE_MAP[string.lower(tex)] = kw
+                                HopperData.TOKEN_TEXTURE_MAP[id] = kw
+                                HopperData.TOKEN_TEXTURE_MAP[string.lower(tex)] = kw
                                 break
                             end
                         end
@@ -6333,8 +6334,8 @@ function isHoneyToken(low)
     return false
 end
 
-local TOKEN_NAME_CACHE = setmetatable({}, { __mode = "k" })
-local TOKEN_PRIO_CACHE = setmetatable({}, { __mode = "k" })
+HopperData.TOKEN_NAME_CACHE = setmetatable({}, { __mode = "k" })
+HopperData.TOKEN_PRIO_CACHE = setmetatable({}, { __mode = "k" })
 
 -- Быстрое получение декалей без тяжёлого обхода дерева (O(1) для обычных токенов)
 local function getObjDecals(obj)
@@ -6371,7 +6372,7 @@ end
 
 isBurstLootActive = false
 
-local TOKEN_LINK_CACHE = setmetatable({}, { __mode = "k" })
+HopperData.TOKEN_LINK_CACHE = setmetatable({}, { __mode = "k" })
 local tokenLinkScanned = false
 local tokenLinkTextureId = nil
 function findTokenLinkTextureId()
@@ -6386,7 +6387,7 @@ function findTokenLinkTextureId()
                     local id = string.match(tostring(d.Texture or d.Image or ""), "%d+")
                     if id and #id >= 6 then
                         tokenLinkTextureId = id
-                        TOKEN_TEXTURE_MAP[id] = "token_link"
+                        HopperData.TOKEN_TEXTURE_MAP[id] = "token_link"
                         return
                     end
                 end
@@ -6398,12 +6399,12 @@ end
 
 function isTokenLink(obj)
     if not obj then return false end
-    local cached = TOKEN_LINK_CACHE[obj]
+    local cached = HopperData.TOKEN_LINK_CACHE[obj]
     if cached ~= nil then return cached end
 
     local oName = string.lower(tostring(obj.Name or ""))
     if string.find(oName, "token link", 1, true) or string.find(oName, "tokenlink", 1, true) or (string.find(oName, "link", 1, true) and not string.find(oName, "blink", 1, true)) then
-        TOKEN_LINK_CACHE[obj] = true
+        HopperData.TOKEN_LINK_CACHE[obj] = true
         return true
     end
 
@@ -6412,23 +6413,23 @@ function isTokenLink(obj)
     for _, d in ipairs(decals) do
         local dn = string.lower(tostring(d.Name or ""))
         if string.find(dn, "token link", 1, true) or string.find(dn, "tokenlink", 1, true) or (string.find(dn, "link", 1, true) and not string.find(dn, "blink", 1, true)) then
-            TOKEN_LINK_CACHE[obj] = true
+            HopperData.TOKEN_LINK_CACHE[obj] = true
             return true
         end
         local tex = tostring(d.Texture or "")
         local lowTex = string.lower(tex)
         if string.find(lowTex, "link", 1, true) and not string.find(lowTex, "blink", 1, true) then
-            TOKEN_LINK_CACHE[obj] = true
+            HopperData.TOKEN_LINK_CACHE[obj] = true
             return true
         end
         local id = string.match(tex, "%d+")
         if id then
             if linkId and id == linkId then
-                TOKEN_LINK_CACHE[obj] = true
+                HopperData.TOKEN_LINK_CACHE[obj] = true
                 return true
             end
-            if TOKEN_TEXTURE_MAP[id] == "token_link" or TOKEN_TEXTURE_MAP[id] == "token link" then
-                TOKEN_LINK_CACHE[obj] = true
+            if HopperData.TOKEN_TEXTURE_MAP[id] == "token_link" or HopperData.TOKEN_TEXTURE_MAP[id] == "token link" then
+                HopperData.TOKEN_LINK_CACHE[obj] = true
                 return true
             end
         end
@@ -6440,13 +6441,13 @@ function isTokenLink(obj)
             local lowVal = string.lower(tostring(v or ""))
             local lowKey = string.lower(tostring(k or ""))
             if string.find(lowVal, "token link", 1, true) or string.find(lowVal, "tokenlink", 1, true) or (string.find(lowVal, "link", 1, true) and not string.find(lowVal, "blink", 1, true)) or string.find(lowKey, "token link", 1, true) or string.find(lowKey, "tokenlink", 1, true) then
-                TOKEN_LINK_CACHE[obj] = true
+                HopperData.TOKEN_LINK_CACHE[obj] = true
                 return true
             end
         end
     end
 
-    TOKEN_LINK_CACHE[obj] = false
+    HopperData.TOKEN_LINK_CACHE[obj] = false
     return false
 end
 
@@ -6466,13 +6467,13 @@ end
 
 function resolveTokenName(obj)
     if not obj then return "token" end
-    local cached = TOKEN_NAME_CACHE[obj]
+    local cached = HopperData.TOKEN_NAME_CACHE[obj]
     if cached ~= nil then
         return cached
     end
 
     if isTokenLink(obj) then
-        TOKEN_NAME_CACHE[obj] = "token_link"
+        HopperData.TOKEN_NAME_CACHE[obj] = "token_link"
         return "token_link"
     end
 
@@ -6485,23 +6486,23 @@ function resolveTokenName(obj)
         local tex = tostring(child.Texture or "")
         local lowTex = string.lower(tex)
         local id = string.match(tex, "%d+")
-        if TOKEN_TEXTURE_MAP[lowTex] then
-            detectedName = TOKEN_TEXTURE_MAP[lowTex]
+        if HopperData.TOKEN_TEXTURE_MAP[lowTex] then
+            detectedName = HopperData.TOKEN_TEXTURE_MAP[lowTex]
             break
-        elseif id and TOKEN_TEXTURE_MAP[id] then
-            detectedName = TOKEN_TEXTURE_MAP[id]
+        elseif id and HopperData.TOKEN_TEXTURE_MAP[id] then
+            detectedName = HopperData.TOKEN_TEXTURE_MAP[id]
             break
-        elseif id and ATLAS_PRIORITY_SPROUT_IDS[id] then
+        elseif id and HopperData.ATLAS_PRIORITY_SPROUT_IDS[id] then
             detectedName = "sprout_item"
             break
         end
         local cName = string.lower(tostring(child.Name or ""))
         if cName ~= "frontdecal" and cName ~= "backdecal" and cName ~= "decal" and cName ~= "" then
-            for _, w in ipairs(TOKEN_P1) do
+            for _, w in ipairs(HopperData.TOKEN_P1) do
                 if string.find(cName, w, 1, true) then detectedName = w; break end
             end
             if not detectedName then
-                for _, w in ipairs(TOKEN_P2) do
+                for _, w in ipairs(HopperData.TOKEN_P2) do
                     if string.find(cName, w, 1, true) then detectedName = w; break end
                 end
             end
@@ -6515,11 +6516,11 @@ function resolveTokenName(obj)
         if okAttr and attrs then
             for k, v in pairs(attrs) do
                 local val = string.lower(tostring(v))
-                for _, w in ipairs(TOKEN_P1) do
+                for _, w in ipairs(HopperData.TOKEN_P1) do
                     if string.find(val, w, 1, true) then detectedName = w; break end
                 end
                 if detectedName then break end
-                for _, w in ipairs(TOKEN_P2) do
+                for _, w in ipairs(HopperData.TOKEN_P2) do
                     if string.find(val, w, 1, true) then detectedName = w; break end
                 end
                 if detectedName then break end
@@ -6530,11 +6531,11 @@ function resolveTokenName(obj)
     -- 3. Проверяем имя объекта
     if not detectedName and name ~= "CFrame" and name ~= "" and name ~= "Part" then
         local lowName = string.lower(name)
-        for _, w in ipairs(TOKEN_P1) do
+        for _, w in ipairs(HopperData.TOKEN_P1) do
             if string.find(lowName, w, 1, true) then detectedName = w; break end
         end
         if not detectedName then
-            for _, w in ipairs(TOKEN_P2) do
+            for _, w in ipairs(HopperData.TOKEN_P2) do
                 if string.find(lowName, w, 1, true) then detectedName = w; break end
             end
         end
@@ -6552,11 +6553,11 @@ function resolveTokenName(obj)
     end
 
     local result = detectedName or (name ~= "" and name or "token")
-    TOKEN_NAME_CACHE[obj] = result
+    HopperData.TOKEN_NAME_CACHE[obj] = result
     return result
 end
 
-local ATLAS_TOKEN_PRIORITY = {
+HopperData.ATLAS_TOKEN_PRIORITY = {
 			autofarm = {
 				["2319083910"] = true,
 				["1674871631"] = true,
@@ -6607,7 +6608,7 @@ local ATLAS_TOKEN_PRIORITY = {
 				["1674871631"] = true,
 			},
 		}
-local ATLAS_BUFF_ICONS = {
+HopperData.ATLAS_BUFF_ICONS = {
 					["Blue Boost"] = "1442863423",
 					["Red Boost"] = "1442859163",
 					Haste = "65867881",
@@ -6629,7 +6630,7 @@ local ATLAS_BUFF_ICONS = {
 					["Festive Gift"] = "1874564120",
 					Tornado = "3582519526",
 				}
-local ATLAS_TREAT_ICONS = {
+HopperData.ATLAS_TREAT_ICONS = {
 					Snowflake = "6087969886",
 					["Gingerbread Bear"] = "6077173317",
 					["Sunflower Seed"] = "1952682401",
@@ -6644,9 +6645,9 @@ local ATLAS_TREAT_ICONS = {
 -- Atlas selects priority by icon ID and context, not by guessed item names.
 local atlasTokenMeta = setmetatable({}, {__mode="k"})
 local atlasLootContext = false
-local ATLAS_PRIORITY_OPTIONS = {}
-for name,id in pairs(ATLAS_BUFF_ICONS) do ATLAS_PRIORITY_OPTIONS[#ATLAS_PRIORITY_OPTIONS+1]={name=name,id=id,buff=true} end
-for name,id in pairs(ATLAS_TREAT_ICONS) do ATLAS_PRIORITY_OPTIONS[#ATLAS_PRIORITY_OPTIONS+1]={name=name,id=id,treat=true} end
+HopperData.ATLAS_PRIORITY_OPTIONS = {}
+for name,id in pairs(HopperData.ATLAS_BUFF_ICONS) do HopperData.ATLAS_PRIORITY_OPTIONS[#HopperData.ATLAS_PRIORITY_OPTIONS+1]={name=name,id=id,buff=true} end
+for name,id in pairs(HopperData.ATLAS_TREAT_ICONS) do HopperData.ATLAS_PRIORITY_OPTIONS[#HopperData.ATLAS_PRIORITY_OPTIONS+1]={name=name,id=id,treat=true} end
 local function atlasTokenInfo(obj)
     local info=atlasTokenMeta[obj]
     if info and (info.complete or os.clock()-info.at<0.5) then return info end
@@ -6661,17 +6662,17 @@ local function atlasTokenInfo(obj)
 end
 local function atlasSelectedPriority(id,loot)
     local selected=CONFIG.ATLAS_PRIORITY_TOKENS or {}
-    for _,option in ipairs(ATLAS_PRIORITY_OPTIONS) do
+    for _,option in ipairs(HopperData.ATLAS_PRIORITY_OPTIONS) do
         if option.id==id then
             if loot and (option.name=="Neonberry" or option.name=="Bitterberry" or option.buff) then
-                return ATLAS_TOKEN_PRIORITY.sprout[id]==true
+                return HopperData.ATLAS_TOKEN_PRIORITY.sprout[id]==true
             end
             if selected[id]~=nil then return selected[id]==true end
-            return (loot and ATLAS_TOKEN_PRIORITY.sprout[id] or ATLAS_TOKEN_PRIORITY.autofarm[id])==true
+            return (loot and HopperData.ATLAS_TOKEN_PRIORITY.sprout[id] or HopperData.ATLAS_TOKEN_PRIORITY.autofarm[id])==true
         end
     end
-    if loot then return ATLAS_TOKEN_PRIORITY.sprout[id]==true end
-    return ATLAS_TOKEN_PRIORITY.autofarm[id]==true
+    if loot then return HopperData.ATLAS_TOKEN_PRIORITY.sprout[id]==true end
+    return HopperData.ATLAS_TOKEN_PRIORITY.autofarm[id]==true
 end
 function getTokenPriorityForObj(obj)
     if not obj then return 3 end
@@ -6687,9 +6688,9 @@ function getTokenPriorityForObj(obj)
     return 3
 end
 
-local TOKEN_FOLDERS = { "Collectibles", "Tokens", "Drops" }
+HopperData.TOKEN_FOLDERS = { "Collectibles", "Tokens", "Drops" }
 local TOKEN_CACHE, TOKEN_CACHE_AT = {}, 0
-local TOKEN_CACHE_TTL = 0.5
+HopperData.TOKEN_CACHE_TTL = 0.5
 function findToolByKeyword(keyword)
     local needle = string.lower(tostring(keyword or ""))
     local backpack = player:FindFirstChildOfClass("Backpack")
@@ -6821,7 +6822,7 @@ function findFieldTokens(anchorZone, limitX, limitZ, fieldAnchor)
     local maxRadiusSq = maxRadius * maxRadius
     local halfSize = anchorZone and (anchorZone.Size * 0.5)
 
-    for _, folderName in ipairs(TOKEN_FOLDERS) do
+    for _, folderName in ipairs(HopperData.TOKEN_FOLDERS) do
         local folder = Workspace:FindFirstChild(folderName)
         if folder then
             local ok, items = pcall(function() return folder:GetChildren() end)
@@ -6829,7 +6830,7 @@ function findFieldTokens(anchorZone, limitX, limitZ, fieldAnchor)
                 for index, obj in ipairs(items) do
                     if index % 128 == 0 then task.wait() end
                     if not collectedTokens[obj] then
-                        local cachedPrio = TOKEN_PRIO_CACHE[obj]
+                        local cachedPrio = HopperData.TOKEN_PRIO_CACHE[obj]
                         if not cachedPrio or cachedPrio <= 3 then
                             local pos = worldPos(obj)
                             if pos then
@@ -6858,7 +6859,7 @@ function findFieldTokens(anchorZone, limitX, limitZ, fieldAnchor)
                                 if inField then
                                     local prio = getTokenPriorityForObj(obj)
                                     if prio <= 3 then
-                                        local isLink = (prio == 0) or (TOKEN_LINK_CACHE[obj] == true)
+                                        local isLink = (prio == 0) or (HopperData.TOKEN_LINK_CACHE[obj] == true)
                                         out[#out+1] = {
                                             obj = obj,
                                             pos = pos,
@@ -6942,14 +6943,14 @@ local function getObstacleAvoidanceTarget(rootPos, targetPos, character)
     return targetPos
 end
 
-local ONETT_EASTER_EGGS = {}
-local BLACKLISTED_STATIC_EASTER_EGGS = {}
+HopperData.ONETT_EASTER_EGGS = {}
+HopperData.BLACKLISTED_STATIC_EASTER_EGGS = {}
 
 pcall(function()
     local coll = Workspace:FindFirstChild("Collectibles")
     if coll then
         for _, t in ipairs(coll:GetChildren()) do
-            ONETT_EASTER_EGGS[t] = true
+            HopperData.ONETT_EASTER_EGGS[t] = true
         end
     end
 end)
@@ -6973,7 +6974,7 @@ end
 
 local function isOnettEasterEgg(token)
     if not token or not token.Parent then return true end
-    if ONETT_EASTER_EGGS[token] or BLACKLISTED_STATIC_EASTER_EGGS[token] then return true end
+    if HopperData.ONETT_EASTER_EGGS[token] or HopperData.BLACKLISTED_STATIC_EASTER_EGGS[token] then return true end
     local p = worldPos(token)
     if not p then return true end
 
@@ -6988,7 +6989,7 @@ local function isOnettEasterEgg(token)
     if p.Y < 6 or p.Y > 360 then return true end
     -- 5. Если токен вне цветущих полей (> 85 studs) — это 100% статичная пасхалка (карамельная трость, стены, секреты)
     if not isNearAnyFlowerZone(p, 85) then
-        BLACKLISTED_STATIC_EASTER_EGGS[token] = true
+        HopperData.BLACKLISTED_STATIC_EASTER_EGGS[token] = true
         return true
     end
 
@@ -7007,7 +7008,7 @@ local function isFastRare(obj)
         meta={time=os.clock(),ids={},sticker=obj:FindFirstChild("Spots")~=nil or obj:FindFirstChild("Rainbow")~=nil}
         for _, decal in ipairs(getObjDecals(obj)) do
             local id=string.match(tostring(decal.Texture or ""),"%d+")
-            if id and FAST_RARE_IDS[id] then meta.ids[#meta.ids+1]=id end
+            if id and HopperData.FAST_RARE_IDS[id] then meta.ids[#meta.ids+1]=id end
         end
         meta.found=meta.sticker or #meta.ids>0
         fastRareMeta[obj]=meta
@@ -7658,7 +7659,7 @@ function Searcher:reportVicious(jobId, kind, fieldName)
 end
 
 function Searcher:reportPuffshroom(jobId, rarity, level, fieldName, timeRemaining)
-    if not PUFF_RARITY_PRIORITY[rarity] then return false end
+    if not HopperData.PUFF_RARITY_PRIORITY[rarity] then return false end
     local body = HttpService:JSONEncode({
         apiKey=CONFIG.API_KEY, jobId=jobId, placeId=CONFIG.PLACE_ID,
         fieldName=fieldName or "unknown", rarity=rarity, level=level,
@@ -7699,8 +7700,8 @@ function Searcher:Start()
 
                 if CONFIG.CHECK_PUFFSHROOMS then
                     local puff, puffRarity, puffLevel = findPuffshroom()
-                    local minPuff = PUFF_RARITY_PRIORITY[CONFIG.PUFF_MIN_RARITY] or 1
-                    if puff and puffRarity and (PUFF_RARITY_PRIORITY[puffRarity] or 0) >= minPuff and puffLevel then
+                    local minPuff = HopperData.PUFF_RARITY_PRIORITY[CONFIG.PUFF_MIN_RARITY] or 1
+                    if puff and puffRarity and (HopperData.PUFF_RARITY_PRIORITY[puffRarity] or 0) >= minPuff and puffLevel then
                         local key = tostring(game.JobId).."|"..tostring(puff:GetFullName()).."|"..puffRarity.."|"..tostring(puffLevel)
                         if not puffReported[key] then
                             puffReported[key] = os.clock()
@@ -7738,9 +7739,9 @@ function Searcher:Start()
                     end
                     local fieldName = detectField(sprout)
                     local repRarity = rarity or "basic"
-                    s.currentStatus = "Репортую " .. (RARITY_LABEL[repRarity] or repRarity)
+                    s.currentStatus = "Репортую " .. (HopperData.RARITY_LABEL[repRarity] or repRarity)
                     if self:report(game.JobId, repRarity, fieldName) then
-                        s.lastSprout = { fieldName = (RARITY_LABEL[repRarity] or repRarity).." @ "..tostring(fieldName or "?") }
+                        s.lastSprout = { fieldName = (HopperData.RARITY_LABEL[repRarity] or repRarity).." @ "..tostring(fieldName or "?") }
                     end
                     task.wait(0.2)
                     hopRandom()
@@ -7843,9 +7844,9 @@ function Looter:harvest(sproutObj)
     lastSproutHarvestAnchor = sproutAnchor
 
     local rar = detectRarity(sprout)
-    s.lastSprout = { fieldName = RARITY_LABEL[rar] or "спрут" }
+    s.lastSprout = { fieldName = HopperData.RARITY_LABEL[rar] or "спрут" }
     s.sproutsHarvested += 1
-    s.currentStatus = "Лечу к ростку: " .. (RARITY_LABEL[rar] or "спрут")
+    s.currentStatus = "Лечу к ростку: " .. (HopperData.RARITY_LABEL[rar] or "спрут")
 
     -- Занимаем улей ТОЛЬКО когда реально подлетели к подтвержденному ростку
     if not hasOwnHive() then
@@ -8051,7 +8052,7 @@ function Looter:fetchNext()
             placeId = localTarget.placeId or CONFIG.PLACE_ID,
             fieldName = localTarget.fieldName or "unknown",
             age = localTarget.age or 0,
-            priority = RARITY_PRIORITY[taskRarity] or 1,
+            priority = HopperData.RARITY_PRIORITY[taskRarity] or 1,
             searcherTag = localTarget.searcherTag or "local_queue",
         }, nil
     end
@@ -8070,7 +8071,7 @@ function Looter:fetchNext()
                 if jid ~= "" and age <= 240 and not isTaskVisited(jid) then
                     local taskRarity = normalizeRarity(t.level)
                     if not CONFIG.ALLOWED_SPROUT_RARITIES or CONFIG.ALLOWED_SPROUT_RARITIES[taskRarity] ~= false then
-                        local prio = RARITY_PRIORITY[taskRarity] or 1
+                        local prio = HopperData.RARITY_PRIORITY[taskRarity] or 1
                         table.insert(candidates, {
                             jobId = jid,
                             level = taskRarity,
@@ -8448,7 +8449,7 @@ function Looter:Start()
                     s.tasksReceived += 1
                     s.lastTask = {
                         fieldName = taskData.isVicious and ("Vicious @ "..tostring(taskData.fieldName or "?"))
-                            or (RARITY_LABEL[taskData.level] or taskData.level or "спрут"),
+                            or (HopperData.RARITY_LABEL[taskData.level] or taskData.level or "спрут"),
                         jobId = taskData.jobId, age = taskData.age,
                     }
                     s.currentStatus = "Переход на сервер задачи (" .. tostring(taskData.level or "росток") .. ")..."
@@ -8755,7 +8756,7 @@ function Solo:Start()
                 end
 
                 if puffRoot then
-                    s.currentStatus = string.format("🍄 Найден гриб %s (лвл %d) — атакую!", RARITY_LABEL[puffRarity] or puffRarity, puffLevel or 1)
+                    s.currentStatus = string.format("🍄 Найден гриб %s (лвл %d) — атакую!", HopperData.RARITY_LABEL[puffRarity] or puffRarity, puffLevel or 1)
                     pcall(function() fightPuffshroom(puffRoot, puffRarity, puffLevel) end)
                     task.wait(1)
                     return
@@ -8775,8 +8776,8 @@ function Solo:Start()
                 if sprout then
                     s.sproutsFound += 1
                     local rar = detectRarity(sprout)
-                    s.lastSprout = { fieldName = RARITY_LABEL[rar] or "спрут" }
-                    s.currentStatus = "Лечу лутать росток: " .. (RARITY_LABEL[rar] or "спрут")
+                    s.lastSprout = { fieldName = HopperData.RARITY_LABEL[rar] or "спрут" }
+                    s.currentStatus = "Лечу лутать росток: " .. (HopperData.RARITY_LABEL[rar] or "спрут")
                     local sproutAnchor = worldPos(sprout)
                     currentSproutFieldZone = getActiveFlowerZone(sproutAnchor)
                     if moveToSprout(sprout) then
@@ -8945,7 +8946,7 @@ Hopper.instances = {
     solo     = Solo.New(),
 }
 
-local VALID_MODES = { searcher=true, looter=true, solo=true }
+HopperData.VALID_MODES = { searcher=true, looter=true, solo=true }
 
 function Hopper.SwitchMode(mode, skipSave)
     cancelRareTween()
@@ -8993,7 +8994,7 @@ end
 
 function Hopper.Toggle()
     if Hopper.Mode then Hopper.SwitchMode("off")
-    else Hopper.SwitchMode(VALID_MODES[lastMode] and lastMode or "searcher") end
+    else Hopper.SwitchMode(HopperData.VALID_MODES[lastMode] and lastMode or "searcher") end
 end
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -9285,7 +9286,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.7",
+    Text = "v2.8",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10155,7 +10156,7 @@ do
         BackgroundTransparency=1,Visible=false,LayoutOrder=7,Parent=PAGE_SPROUTS})
     new("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,5),Parent=rareList})
     if type(CONFIG.FAST_RARE_ITEMS)~="table" then CONFIG.FAST_RARE_ITEMS={} end
-    for index,option in ipairs(FAST_RARE_OPTIONS) do
+    for index,option in ipairs(HopperData.FAST_RARE_OPTIONS) do
         local id=option[2]
         makeToggle(rareList,option[1],"Fast tween target",CONFIG.FAST_RARE_ITEMS[id]~=false,index,function(value)
             CONFIG.FAST_RARE_ITEMS[id]=value; saveNow()
@@ -10192,11 +10193,11 @@ do
     list=new("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,
         BackgroundTransparency=1,Visible=false,LayoutOrder=23,Parent=PAGE_SPROUTS})
     new("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,5),Parent=list})
-    table.sort(ATLAS_PRIORITY_OPTIONS,function(a,b) return a.name<b.name end)
-    for index,option in ipairs(ATLAS_PRIORITY_OPTIONS) do
+    table.sort(HopperData.ATLAS_PRIORITY_OPTIONS,function(a,b) return a.name<b.name end)
+    for index,option in ipairs(HopperData.ATLAS_PRIORITY_OPTIONS) do
         local id=option.id
         local selected=CONFIG.ATLAS_PRIORITY_TOKENS[id]
-        if selected==nil then selected=ATLAS_TOKEN_PRIORITY.autofarm[id]==true end
+        if selected==nil then selected=HopperData.ATLAS_TOKEN_PRIORITY.autofarm[id]==true end
         makeToggle(list,option.name,"Collect before ordinary tokens",selected,index,function(value)
             CONFIG.ATLAS_PRIORITY_TOKENS[id]=value; TOKEN_CACHE_AT=0; saveNow()
         end)
@@ -10324,9 +10325,9 @@ do
         modes[name]=group(PAGE_PLANTERS_MOBS,4); modes[name].Visible=cfg.method==name
     end
     local planterNames={"None"}
-    for name in pairs(ATLAS_PLANTER_INFO) do if string.find(name,"Planter",1,true) then planterNames[#planterNames+1]=name end end
+    for name in pairs(HopperData.ATLAS_PLANTER_INFO) do if string.find(name,"Planter",1,true) then planterNames[#planterNames+1]=name end end
     table.sort(planterNames)
-    local fields={"None"}; for _,field in ipairs(ALL_BSS_FIELDS) do fields[#fields+1]=field end
+    local fields={"None"}; for _,field in ipairs(HopperData.ALL_BSS_FIELDS) do fields[#fields+1]=field end
     toggle(modes.Manual,"Farm In Field",cfg.manual,"farmfield",1)
     for i=1,3 do
         local slot=cfg.manual["planter"..i]
@@ -10359,7 +10360,7 @@ do
     for i,name in ipairs(planterNames) do if name~="None" then toggle(allowed,name,n.allowedplanters,name,i) end end
     local blocked=group(modes.Nectar,12); blocked.Visible=false
     makeBtn(modes.Nectar,"Blocked Fields","+",C.card,11,function() blocked.Visible=not blocked.Visible end)
-    for i,field in ipairs(ALL_BSS_FIELDS) do toggle(blocked,field,n.blacklistedfields,field,i) end
+    for i,field in ipairs(HopperData.ALL_BSS_FIELDS) do toggle(blocked,field,n.blacklistedfields,field,i) end
     for i,key in ipairs({"comforting","motivating","satisfying","refreshing","invigorating"}) do
         section(modes.Nectar,key.." Nectar",20+i*4)
         toggle(modes.Nectar,"Farm "..key,n,key,21+i*4)
@@ -11565,19 +11566,19 @@ new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new
 new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), Parent = feedContainer })
 
 makeBtn(PAGE_LOOTED, "Reset Session Loot Counters", "🔄", Color3.fromRGB(70, 25, 30), 9, function()
-    LOOT_REPORT_STATS.startTime = os.clock()
-    LOOT_REPORT_STATS.startHoney = getPlayerHoney()
-    LOOT_REPORT_STATS.lastHoney = LOOT_REPORT_STATS.startHoney
-    LOOT_REPORT_STATS.sprouts = 0
-    LOOT_REPORT_STATS.vicious = 0
-    LOOT_REPORT_STATS.windy = 0
-    LOOT_REPORT_STATS.meteors = 0
-    LOOT_REPORT_STATS.planters = 0
-    LOOT_REPORT_STATS.sproutsByRarity = { basic=0, silver=0, gold=0, diamond=0, epic=0, legendary=0, supreme=0, moon=0 }
-    LOOT_REPORT_STATS.viciousByKind = { wild=0, rogue=0 }
-    LOOT_REPORT_STATS.items = {}
-    LOOT_REPORT_STATS.periodItems = {}
-    table.clear(LOOT_HISTORY)
+    HopperData.LOOT_REPORT_STATS.startTime = os.clock()
+    HopperData.LOOT_REPORT_STATS.startHoney = getPlayerHoney()
+    HopperData.LOOT_REPORT_STATS.lastHoney = HopperData.LOOT_REPORT_STATS.startHoney
+    HopperData.LOOT_REPORT_STATS.sprouts = 0
+    HopperData.LOOT_REPORT_STATS.vicious = 0
+    HopperData.LOOT_REPORT_STATS.windy = 0
+    HopperData.LOOT_REPORT_STATS.meteors = 0
+    HopperData.LOOT_REPORT_STATS.planters = 0
+    HopperData.LOOT_REPORT_STATS.sproutsByRarity = { basic=0, silver=0, gold=0, diamond=0, epic=0, legendary=0, supreme=0, moon=0 }
+    HopperData.LOOT_REPORT_STATS.viciousByKind = { wild=0, rogue=0 }
+    HopperData.LOOT_REPORT_STATS.items = {}
+    HopperData.LOOT_REPORT_STATS.periodItems = {}
+    table.clear(HopperData.LOOT_HISTORY)
     if updateLootedUI then updateLootedUI() end
 end)
 
@@ -11588,31 +11589,31 @@ updateLootedUI = function()
     if now - lastLootedUIRefresh < 0.5 then return end
     lastLootedUIRefresh = now
     local curHoney = getPlayerHoney()
-    if LOOT_REPORT_STATS.startHoney == 0 and curHoney > 0 then
-        LOOT_REPORT_STATS.startHoney = curHoney
+    if HopperData.LOOT_REPORT_STATS.startHoney == 0 and curHoney > 0 then
+        HopperData.LOOT_REPORT_STATS.startHoney = curHoney
     end
-    local totalHoney = math.max(0, curHoney - (LOOT_REPORT_STATS.startHoney > 0 and LOOT_REPORT_STATS.startHoney or curHoney))
+    local totalHoney = math.max(0, curHoney - (HopperData.LOOT_REPORT_STATS.startHoney > 0 and HopperData.LOOT_REPORT_STATS.startHoney or curHoney))
     honeyValLbl.Text = "+" .. formatNumber(totalHoney)
-    sproutsValLbl.Text = tostring(LOOT_REPORT_STATS.sprouts or 0)
-    viciousValLbl.Text = tostring(LOOT_REPORT_STATS.vicious or 0)
+    sproutsValLbl.Text = tostring(HopperData.LOOT_REPORT_STATS.sprouts or 0)
+    viciousValLbl.Text = tostring(HopperData.LOOT_REPORT_STATS.vicious or 0)
 
-    local uptimeMins = math.floor((os.clock() - LOOT_REPORT_STATS.startTime) / 60)
+    local uptimeMins = math.floor((os.clock() - HopperData.LOOT_REPORT_STATS.startTime) / 60)
     local h = math.floor(uptimeMins / 60)
     local m = uptimeMins % 60
     uptimeValLbl.Text = (h > 0) and string.format("%dh %dm", h, m) or string.format("%dm", m)
 
     for rKey, lbl in pairs(sproutCountLabels) do
-        local count = (LOOT_REPORT_STATS.sproutsByRarity and LOOT_REPORT_STATS.sproutsByRarity[rKey]) or 0
+        local count = (HopperData.LOOT_REPORT_STATS.sproutsByRarity and HopperData.LOOT_REPORT_STATS.sproutsByRarity[rKey]) or 0
         lbl.Text = tostring(count)
     end
 
     for itemName, lbl in pairs(bagItemLabels) do
         local count = 0
-        if LOOT_REPORT_STATS.items then
+        if HopperData.LOOT_REPORT_STATS.items then
             if itemName == "Gifted Egg" then
-                count = (LOOT_REPORT_STATS.items["Gifted Silver Egg"] or 0) + (LOOT_REPORT_STATS.items["Gifted Gold Egg"] or 0) + (LOOT_REPORT_STATS.items["Gifted Diamond Egg"] or 0)
+                count = (HopperData.LOOT_REPORT_STATS.items["Gifted Silver Egg"] or 0) + (HopperData.LOOT_REPORT_STATS.items["Gifted Gold Egg"] or 0) + (HopperData.LOOT_REPORT_STATS.items["Gifted Diamond Egg"] or 0)
             else
-                count = LOOT_REPORT_STATS.items[itemName] or 0
+                count = HopperData.LOOT_REPORT_STATS.items[itemName] or 0
             end
         end
         lbl.Text = tostring(count)
@@ -11622,7 +11623,7 @@ updateLootedUI = function()
     for _, child in ipairs(feedContainer:GetChildren()) do
         if child:IsA("TextLabel") then child:Destroy() end
     end
-    for idx, entry in ipairs(LOOT_HISTORY) do
+    for idx, entry in ipairs(HopperData.LOOT_HISTORY) do
         if idx > 35 then break end
         local tStr = os.date("%X", entry.time or os.time())
         local lbl = new("TextLabel", {
@@ -11960,7 +11961,7 @@ if not guiOk then showFatal(guiErr) end
 -- ══════════════════════════════════════════════════════════════════════
 local function boot()
     Hopper.OnModeChanged = function(mode)
-        if VALID_MODES[mode] then
+        if HopperData.VALID_MODES[mode] then
             lastMode = mode
             CONFIG.MODE = mode
         end
