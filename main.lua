@@ -360,6 +360,7 @@ local CONFIG = {
     IGNORE_HONEY_TOKENS = false,
     CLOSE_ON_DISCONNECT = true,
     SWAP_ON_ERROR_256 = true,
+    REQUIRE_SERVER_SYNC = false,
     FAST_RARE_TWEEN = false,
     FAST_RARE_ITEMS = {},
     DISABLE_3D_RENDERING = false,
@@ -558,7 +559,7 @@ HopperData.SAVED_KEYS = {
     "TOKEN_SCAN_INTERVAL","TOKEN_PATROL_TIME","FARM_REGION","ANTI_LAG","SUPER_OPTIMIZE","DISABLE_3D_RENDERING","AVOID_FRIENDS","SPRINKLER_KEYWORD","DIG_TOOL_KEYWORD",
     "ENABLE_AUTO_SPRINKLER","SPRINKLER_COUNT","ATLAS_GRAPHICS","FAST_RARE_TWEEN","FAST_RARE_ITEMS",
     "ENABLE_AUTO_DIG","FALLBACK_FARM_FIELD","IGNORE_TREAT_TOKENS","EMPTY_SLOT_KEYWORD","MY_HIVE_KEYWORD","CLAIM_TIMEOUT",
-    "BURST_LOOT_ENABLED","BURST_LOOT_TIME","PREFER_LOW_PLAYERS","MAX_PLAYERS","MIN_PLAYERS","ATLAS_PRIORITY_TOKENS","ATLAS_PLANTERS","ATLAS_CONVERT","IGNORE_HONEY_TOKENS","CLOSE_ON_DISCONNECT","SWAP_ON_ERROR_256",
+    "BURST_LOOT_ENABLED","BURST_LOOT_TIME","PREFER_LOW_PLAYERS","MAX_PLAYERS","MIN_PLAYERS","ATLAS_PRIORITY_TOKENS","ATLAS_PLANTERS","ATLAS_CONVERT","IGNORE_HONEY_TOKENS","CLOSE_ON_DISCONNECT","SWAP_ON_ERROR_256","REQUIRE_SERVER_SYNC",
     "CHECK_METEORS","CHECK_WINDY","WINDY_HOVER_HEIGHT","AUTO_HARVEST_PLANTERS","SHOW_PLANTER_HUD","PLANTER_HUD_COLLAPSED",
     "PLANTERS_CONFIG","PUFF_AUTO_BOOST_EPIC","PUFF_SELECTED_BOOSTS","PUFF_MIN_LEVEL","PUFF_MAX_LEVEL",
     "DISCORD_WEBHOOK_URL","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID",
@@ -4089,6 +4090,9 @@ local visitedServersSet = {}
 
 -- Reservations are decided by the local broker, never by a client-side check alone.
 local ServerSync={available=false,history={},blocked={},count=0,cycle=0,status="Connecting",departing=false}
+function ServerSync.required()
+    return CONFIG.REQUIRE_SERVER_SYNC==true or ServerSync.everConnected==true or ServerSync.retired==true
+end
 do
     local function raw(action,extra)
         local data={account=tostring(player.UserId),placeId=game.PlaceId,jobId=game.JobId,token=ServerSync.token}
@@ -4103,7 +4107,11 @@ do
         if ok and type(result)=="table" then return result end
     end
     local function apply(data)
-        if not data then ServerSync.available=false; ServerSync.retryAt=os.clock()+2; ServerSync.status="Sync offline · hops paused"; return end
+        if not data then
+            ServerSync.available=false; ServerSync.retryAt=os.clock()+2
+            ServerSync.status=ServerSync.required() and "Sync offline · hops paused" or "Standalone · accounts not synchronized"
+            return
+        end
         if type(data.cycle)~="number" or type(data.count)~="number" then
             ServerSync.available=false; ServerSync.status="Update local sync server · hops paused"; return
         end
@@ -4111,6 +4119,7 @@ do
             ServerSync.retired=true; ServerSync.available=false; ServerSync.status="Session replaced · hops paused"; return
         end
         ServerSync.available=true
+        ServerSync.everConnected=true
         if tonumber(data.placeId)~=game.PlaceId or (tonumber(data.cycle) or 0)<ServerSync.cycle then return end
         local cycle=tonumber(data.cycle) or 1
         if cycle>ServerSync.cycle or data.count==1000 then
@@ -4148,6 +4157,10 @@ do
     end
     function ServerSync.claim(jobId,placeId,forTask)
         local result=ServerSync.request("claim",{placeId=placeId,candidates={jobId},forTask=forTask==true})
+        if not result and not ServerSync.required() then
+            ServerSync.lastDeny=nil
+            return true
+        end
         if result and result.ok then
             ServerSync.target=result.jobId; ServerSync.targetPlace=placeId; ServerSync.lastDeny=nil; return true
         end
@@ -4469,7 +4482,7 @@ end
 function hopRandom()
     if not ServerSync.available then
         ServerSync.presence()
-        if not ServerSync.available then return false end
+        if not ServerSync.available and ServerSync.required() then return false end
     end
 
     -- Защита от зависшего флага конвертации
@@ -8428,7 +8441,7 @@ function Looter:Start()
                     end
 
                     -- Ограничение повторов недоступных серверов
-                    if ServerSync.blocked[targetJob] or not ServerSync.available then
+                    if ServerSync.blocked[targetJob] or (not ServerSync.available and ServerSync.required()) then
                         s.currentStatus=ServerSync.available and "Сервер находки пока занят другим аккаунтом" or ServerSync.status
                         task.wait(1)
                         return
@@ -9286,7 +9299,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.8",
+    Text = "v2.9",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10569,6 +10582,9 @@ local fRepInterval = makeField(PAGE_SETTINGS, "Report Interval (minutes)", CONFI
 end)
 
 section(PAGE_SETTINGS, "Performance & Safety", 10)
+makeToggle(PAGE_SETTINGS,"Require Shared Server Sync","Pause hops without the local coordinator; prevents account collisions",CONFIG.REQUIRE_SERVER_SYNC==true,7,function(value)
+    CONFIG.REQUIRE_SERVER_SYNC=value; saveNow()
+end)
 makeToggle(PAGE_SETTINGS,"Swap Server On Error 256","Try another server immediately; close if the attempt fails",CONFIG.SWAP_ON_ERROR_256~=false,8,function(value)
     CONFIG.SWAP_ON_ERROR_256=value; saveNow()
 end)
