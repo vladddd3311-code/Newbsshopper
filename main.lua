@@ -4086,6 +4086,110 @@ local VISITED_SERVERS_FILE = "bss_visited_" .. tostring(player and player.UserId
 local recentVisitedServers = {}
 local visitedServersSet = {}
 
+-- Reservations are decided by the local broker, never by a client-side check alone.
+local ServerSync={available=false,history={},blocked={},count=0,cycle=0,status="Connecting",departing=false}
+do
+    local function raw(action,extra)
+        local data={account=tostring(player.UserId),placeId=game.PlaceId,jobId=game.JobId,token=ServerSync.token}
+        for key,value in pairs(extra or {}) do data[key]=value end
+        local req=(syn and syn.request) or (http and http.request) or http_request or request
+        if type(req)~="function" then return nil end
+        local ok,result=pcall(function()
+            local response=req({Url="http://127.0.0.1:18889/servers/"..action,Method="POST",Timeout=3,
+                Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(data)})
+            return HttpService:JSONDecode(response.Body or response.body)
+        end)
+        if ok and type(result)=="table" then return result end
+    end
+    local function apply(data)
+        if not data then ServerSync.available=false; ServerSync.retryAt=os.clock()+2; ServerSync.status="Sync offline · hops paused"; return end
+        if type(data.cycle)~="number" or type(data.count)~="number" then
+            ServerSync.available=false; ServerSync.status="Update local sync server · hops paused"; return
+        end
+        if data.reason=="stale_session" then
+            ServerSync.retired=true; ServerSync.available=false; ServerSync.status="Session replaced · hops paused"; return
+        end
+        ServerSync.available=true
+        if tonumber(data.placeId)~=game.PlaceId or (tonumber(data.cycle) or 0)<ServerSync.cycle then return end
+        local cycle=tonumber(data.cycle) or 1
+        if cycle>ServerSync.cycle or data.count==1000 then
+            recentVisitedServers={}; visitedServersSet={}
+            _G[visitedGlobalKey]=recentVisitedServers
+            if HAS_FS then pcall(writefile,VISITED_SERVERS_FILE,"[]") end
+        end
+        ServerSync.cycle=cycle; ServerSync.count=tonumber(data.count) or 0
+        ServerSync.history={}; ServerSync.blocked={}
+        for _,id in ipairs(data.visited or {}) do ServerSync.history[normalizeJobId(id)]=true end
+        for _,list in ipairs({data.occupied or {},data.reserved or {}}) do
+            for _,id in ipairs(list) do ServerSync.blocked[normalizeJobId(id)]=true end
+        end
+        ServerSync.status=data.ready and "Synced · reservations active" or "Sync warming up · hops paused"
+    end
+    function ServerSync.request(action,extra)
+        if ServerSync.retired or not alive() then return nil end
+        if os.clock()<(ServerSync.retryAt or 0) then return nil end
+        if not ServerSync.token then
+            while ServerSync.registering and alive() do task.wait(0.05) end
+            if not ServerSync.token then
+                ServerSync.registering=true
+                local registration=raw("register")
+                ServerSync.registering=false
+                apply(registration)
+                if not registration or not registration.token then return nil end
+                ServerSync.token=registration.token
+                ServerSync.collision=registration.reason=="occupied"
+            end
+        end
+        local result=raw(action,extra)
+        apply(result)
+        if result and result.reason=="register_required" then ServerSync.token=nil end
+        return result
+    end
+    function ServerSync.claim(jobId,placeId,forTask)
+        local result=ServerSync.request("claim",{placeId=placeId,candidates={jobId},forTask=forTask==true})
+        if result and result.ok then
+            ServerSync.target=result.jobId; ServerSync.targetPlace=placeId; ServerSync.lastDeny=nil; return true
+        end
+        ServerSync.lastDeny=result and result.reason or "offline"
+        return false
+    end
+    function ServerSync.release()
+        if ServerSync.target then
+            local result=ServerSync.request("release",{jobId=ServerSync.target,placeId=ServerSync.targetPlace})
+            if result and result.ok then ServerSync.target=nil end
+        end
+    end
+    function ServerSync.presence(cancelDeparture)
+        ServerSync.departing=false
+        local result=ServerSync.request("presence",{cancelDeparture=cancelDeparture==true})
+        ServerSync.collision=result and result.reason=="occupied"
+        return result
+    end
+    function ServerSync.depart()
+        ServerSync.departing=true
+        ServerSync.request("depart")
+    end
+    function ServerSync.checked(jobId)
+        local id=normalizeJobId(jobId)
+        if ServerSync.lastChecked==id then return end
+        if os.clock()-(ServerSync.lastCheckTry or -100)<5 then return end
+        ServerSync.lastCheckTry=os.clock()
+        local result=ServerSync.request("checked",{jobId=jobId})
+        if result and result.ok then ServerSync.lastChecked=id end
+    end
+    function ServerSync.start()
+        task.spawn(function()
+            while alive() and not ServerSync.retired do
+                if not ServerSync.departing then
+                    ServerSync.presence()
+                    if ServerSync.collision and ServerSync.onCollision then pcall(ServerSync.onCollision) end
+                end
+                task.wait(4)
+            end
+        end)
+    end
+end
+
 function loadRecentVisited()
     pcall(function()
         if _G[visitedGlobalKey] and type(_G[visitedGlobalKey]) == "table" then
@@ -4130,7 +4234,7 @@ function isVisitedServer(jobId)
     local norm = normalizeJobId(jobId)
     if norm == "" then return true end
     if norm == normalizeJobId(game.JobId) then return true end
-    return visitedServersSet[norm] == true
+    return ServerSync.history[norm]==true or ServerSync.blocked[norm]==true or visitedServersSet[norm] == true
 end
 
 -- Checked servers are separate from attempted/failed teleports.
@@ -4164,6 +4268,8 @@ do
         if HAS_FS then pcall(function() writefile(VISITED_SERVERS_FILE,"[]") end) end
     end
     function recordServerCheck(jobId)
+        ServerSync.checked(jobId)
+        if ServerSync.available then return ServerSync.count end
         local id=normalizeJobId(jobId)
         if id=="" then return #state.ids end
         if #state.ids>=1000 then
@@ -4178,7 +4284,10 @@ do
         end
         return #state.ids
     end
-    function getServerScanProgress() return #state.ids,state.cycle end
+    function getServerScanProgress()
+        if ServerSync.available then return ServerSync.count,ServerSync.cycle end
+        return #state.ids,state.cycle
+    end
 end
 
 -- Добавляем текущий сервер в список посещенных навсегда
@@ -4312,6 +4421,13 @@ function hopTo(jobId, placeId, isTaskHop)
     lastAttemptId += 1
     lastTeleportAt = os.clock()
 
+    local targetPlace=tonumber(placeId) or tonumber(CONFIG.PLACE_ID) or game.PlaceId
+    if not ServerSync.claim(jobId,targetPlace,isTaskHop) or not alive() then
+        isTeleportInProgress=false
+        log("Sync","Сервер занят, уже проверен или локальная синхронизация недоступна")
+        return false
+    end
+
     -- ГАРАНТИЯ 3D РЕНДЕРА ПЕРЕД ТЕЛЕПОРТОМ (Предотвращает краш DirectX / D3D11 device loss)
     pcall(function()
         game:GetService("RunService"):Set3dRenderingEnabled(true)
@@ -4332,6 +4448,7 @@ function hopTo(jobId, placeId, isTaskHop)
     if not ok then
         isTeleportInProgress = false
         rememberFailure(jobId)
+        ServerSync.release()
         log("Телепорт", "Сбой вызова TeleportToPlaceInstance: " .. tostring(err))
         if CONFIG.ENABLE_BYPASS then bypassRecover("teleport_fail") end
         return false
@@ -4340,7 +4457,20 @@ function hopTo(jobId, placeId, isTaskHop)
     return true
 end
 
+ServerSync.onCollision=function()
+    if isTeleportInProgress then return end
+    recoverySuspended=true
+    isConvertingHoney=false
+    if Hopper and Hopper.Mode then pcall(function() Hopper.Mode:Stop() end) end
+    hopRandom()
+end
+
 function hopRandom()
+    if not ServerSync.available then
+        ServerSync.presence()
+        if not ServerSync.available then return false end
+    end
+
     -- Защита от зависшего флага конвертации
     if isConvertingHoney then
         local bp = getBackpackPollen()
@@ -4492,6 +4622,8 @@ local function closeDisconnectedClient(code,message)
     isConvertingHoney=false
     if Hopper and Hopper.Mode then pcall(function() Hopper.Mode:Stop() end) end
     flushSettings()
+    pcall(ServerSync.release)
+    pcall(ServerSync.depart)
     local text=tostring(os.time()).." "..tostring(code or 0).." "..tostring(game.PlaceId).." "..tostring(message or ""):gsub("[\r\n]+"," ")
     if type(writefile)=="function" then
         pcall(writefile,"autorejoin_disconnect_"..tostring(player.UserId)..".txt",text)
@@ -4664,6 +4796,8 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
     end
     if errorSwap.pending and CONFIG.CLOSE_ON_DISCONNECT then closeDisconnectedClient(256,msg); return end
     teleportArmed=false
+    ServerSync.release()
+    ServerSync.presence(true)
 
     isTeleportInProgress = false
     pcall(function() game:GetService("RunService"):Set3dRenderingEnabled(true) end)
@@ -4682,11 +4816,14 @@ end, "TeleportInitFailed")
 
 safeConnect(player, "OnTeleport", function(state)
     if state==Enum.TeleportState.InProgress and errorSwap.pending then errorSwap.started=true end
+    if state==Enum.TeleportState.InProgress then ServerSync.depart() end
     if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
         armTeleportPersistence()
     end
     if state == Enum.TeleportState.Failed then
         teleportArmed=false
+        ServerSync.release()
+        ServerSync.presence(true)
         rememberFailure(nil)
         task.spawn(handleTeleportFailure, "OnTeleport Failed")
     end
@@ -8290,6 +8427,11 @@ function Looter:Start()
                     end
 
                     -- Ограничение повторов недоступных серверов
+                    if ServerSync.blocked[targetJob] or not ServerSync.available then
+                        s.currentStatus=ServerSync.available and "Сервер находки пока занят другим аккаунтом" or ServerSync.status
+                        task.wait(1)
+                        return
+                    end
                     local attempts = (taskAttempts[taskData.jobId] or 0) + 1
                     taskAttempts[taskData.jobId] = attempts
                     if attempts > 2 then
@@ -8313,6 +8455,12 @@ function Looter:Start()
                     s.teleports += 1
                     log("Лутающий", string.format("Переход на сервер задачи %s [%s]...", tostring(taskData.jobId), tostring(taskData.level or "?")))
                     if not hopTo(taskData.jobId, taskData.placeId, true) then
+                        if ServerSync.lastDeny then
+                            taskAttempts[taskData.jobId]=math.max(0,attempts-1)
+                            s.currentStatus="Ожидаю свободный сервер находки · "..ServerSync.lastDeny
+                            task.wait(1)
+                            return
+                        end
                         self:returnTask(taskData, "teleport failed")
                         task.wait(tonumber(CONFIG.POLL_INTERVAL) or 3)
                         return
@@ -9137,7 +9285,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.6",
+    Text = "v2.7",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -11739,7 +11887,7 @@ refresh = function()
     end
     if checkedServersLabel then
         local count,cycle=getServerScanProgress()
-        checkedServersLabel.Text=string.format("Servers checked: %d / 1000 · Cycle %d",count,cycle)
+        checkedServersLabel.Text=string.format("Shared servers: %d / 1000 · Cycle %d · %s",count,cycle,ServerSync.status)
     end
 
     if planterEngineLabel then planterEngineLabel.Text=planterState.status end
@@ -11834,6 +11982,7 @@ local function boot()
     local startMode = lastMode
     if not Hopper.instances[startMode] then startMode = CONFIG.MODE end
     if not Hopper.instances[startMode] then startMode = "searcher" end
+    ServerSync.start()
     Hopper.SwitchMode(startMode, true)
     saveNow()
     armTeleportPersistence()

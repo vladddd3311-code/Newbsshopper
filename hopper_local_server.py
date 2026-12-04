@@ -3,7 +3,11 @@ import json
 import time
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
+from pathlib import Path
+from server_coordinator import ServerCoordinator
+
+COORDINATOR = ServerCoordinator(Path(__file__).with_name('shared_servers.json'), warmup=6)
 
 QUEUE = {}
 LOCK = threading.Lock()
@@ -37,7 +41,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == '/health':
-            return self.reply(200, {'ok': True, 'localOnly': True})
+            return self.reply(200, {'ok': True, 'localOnly': True, 'coordination': True})
+        if path == '/servers/state':
+            place = parse_qs(urlsplit(self.path).query).get('placeId', [''])[0]
+            return self.reply(200, COORDINATOR.state(place))
         kinds = {'/queue':'sprout', '/next':'sprout',
                  '/vicious-queue':'vicious', '/vicious-next':'vicious',
                  '/puffshroom-queue':'puffshroom', '/puffshroom-next':'puffshroom'}
@@ -58,6 +65,8 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError('object required')
+            if path.startswith('/servers/'):
+                return self.reply(200, COORDINATOR.request(path.rsplit('/', 1)[1], data))
             kind = kinds.get(path)
             if kind is None or not isinstance(data.get('jobId'), str):
                 raise ValueError('invalid target')
