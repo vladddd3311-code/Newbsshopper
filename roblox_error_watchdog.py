@@ -94,6 +94,8 @@ class Windows:
 
 
 def run(dry_run=False):
+    print("Automatic client termination disabled. Hopper Lua handles server recovery.", flush=True)
+    return
     api = Windows()
     mutex = api.kernel.CreateMutexW(None, False, 'Local\\BssHopperErrorWatchdog')
     if not mutex or ctypes.get_last_error() == 183:

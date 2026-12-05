@@ -4710,35 +4710,13 @@ end
 
 -- Автоматический обход Ошибки 2 (Connection Failed / Reconnect) и дисконнектов
 local disconnectCloseRequested=false
+local swapAfterError256
 local function closeDisconnectedClient(code,message)
-    if disconnectCloseRequested then return end
-    disconnectCloseRequested=true
-    recoverySuspended=true
-    if recoveryThread then
-        if recoveryThread~=coroutine.running() then pcall(task.cancel,recoveryThread) end
-        recoveryThread=nil
-    end
-    cancelRareTween()
-    isConvertingHoney=false
-    if Hopper and Hopper.Mode then pcall(function() Hopper.Mode:Stop() end) end
-    flushSettings()
-    pcall(ServerSync.release)
-    pcall(ServerSync.depart)
-    local text=tostring(os.time()).." "..tostring(code or 0).." "..tostring(game.PlaceId).." "..tostring(message or ""):gsub("[\r\n]+"," ")
-    if type(writefile)=="function" then
-        pcall(writefile,"autorejoin_disconnect_"..tostring(player.UserId)..".txt",text)
-    end
-    task.spawn(function()
-        if not alive() then return end
-        -- Current client only; never terminate all Roblox processes.
-        local ok,err=pcall(function() game:Shutdown() end)
-        if not ok then
-            warn("[BSS Hopper] Real blocked client shutdown: "..tostring(err)..". Disconnect marker sent to AutoRejoin.")
-        end
-    end)
+    -- Compatibility entry point: recovery never shuts down the client.
+    swapAfterError256("Error " .. tostring(code or "unknown") .. ": " .. tostring(message or ""))
 end
 
-local function swapAfterError256(message)
+swapAfterError256 = function(message)
     if errorSwap.pending or disconnectCloseRequested or not alive() then return end
     errorSwap.pending=true
     local attempt={}
@@ -4753,12 +4731,12 @@ local function swapAfterError256(message)
     clearTeleport()
     local function fallback()
         if not alive() or disconnectCloseRequested or errorSwap.attempt~=attempt then return end
-        if CONFIG.CLOSE_ON_DISCONNECT then
-            closeDisconnectedClient(256,message)
-        else
-            errorSwap.pending=false
-            task.defer(function() if alive() then handleTeleportFailure("error_256_swap_failed") end end)
-        end
+        errorSwap.pending=false
+        recoverySuspended=false
+        isTeleportInProgress=false
+        task.delay(3,function()
+            if alive() and errorSwap.attempt==attempt then swapAfterError256(message) end
+        end)
     end
     -- This deadline also covers an HTTP request that never returns.
     task.delay(8,function()
@@ -4796,14 +4774,14 @@ end
 local lastErrorBypass = 0
 function checkAndBypassError()
     if not alive() or disconnectCloseRequested then return end
-    if CONFIG.CLOSE_ON_DISCONNECT or CONFIG.SWAP_ON_ERROR_256 then
+    if true then
         local nativeCode,nativeMessage
         pcall(function()
             local service=game:GetService("GuiService")
             nativeMessage=tostring(service:GetErrorMessage())
             nativeCode=tonumber(string.match(nativeMessage,"[Cc]ode:%s*(%d+)")) or service:GetErrorCode().Value
         end)
-        if nativeCode==256 and CONFIG.SWAP_ON_ERROR_256 then
+        if (nativeCode==256 or nativeCode==279 or nativeCode==1025) then
             swapAfterError256(nativeMessage); return
         end
         if CONFIG.CLOSE_ON_DISCONNECT and nativeCode and ((nativeCode>=256 and nativeCode<512) or nativeCode==1025) then
@@ -4834,7 +4812,7 @@ function checkAndBypassError()
 
     local code = tonumber(string.match(fullText,"[Cc]ode:%s*(%d+)"))
     if not code then pcall(function() code=game:GetService("GuiService"):GetErrorCode().Value end) end
-    if code==256 and CONFIG.SWAP_ON_ERROR_256 then swapAfterError256(fullText); return end
+    if code==256 or code==279 or code==1025 then swapAfterError256(fullText); return end
     if CONFIG.CLOSE_ON_DISCONNECT and ((code and ((code>=256 and code<512) or code==1025)) or string.find(fullText,"Disconnected",1,true)) then
         closeDisconnectedClient(code,fullText); return
     end
@@ -4894,7 +4872,14 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
     if result == Enum.TeleportResult.IsTeleporting then
         return
     end
-    if errorSwap.pending and CONFIG.CLOSE_ON_DISCONNECT then closeDisconnectedClient(256,msg); return end
+    if errorSwap.pending then
+        errorSwap.pending=false
+        local previousAttempt=errorSwap.attempt
+        task.delay(3,function()
+            if alive() and errorSwap.attempt==previousAttempt then swapAfterError256(msg) end
+        end)
+        return
+    end
     teleportArmed=false
     ServerSync.release()
     ServerSync.presence(true)
@@ -9345,7 +9330,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.21",
+    Text = "v2.22",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10464,12 +10449,10 @@ section(PAGE_SETTINGS, "Performance & Safety", 10)
 makeToggle(PAGE_SETTINGS,"Require Shared Server Sync","Pause hops without the local coordinator; prevents account collisions",CONFIG.REQUIRE_SERVER_SYNC==true,7,function(value)
     CONFIG.REQUIRE_SERVER_SYNC=value; saveNow()
 end)
-makeToggle(PAGE_SETTINGS,"Swap Server On Error 256","Try another server immediately; close if the attempt fails",CONFIG.SWAP_ON_ERROR_256~=false,8,function(value)
+makeToggle(PAGE_SETTINGS,"Retry On Connection Error","Try a different server after a connection error",CONFIG.SWAP_ON_ERROR_256~=false,8,function(value)
     CONFIG.SWAP_ON_ERROR_256=value; saveNow()
 end)
-makeToggle(PAGE_SETTINGS,"Close Roblox On Disconnect","Close this client after an error; notify AutoRejoin",CONFIG.CLOSE_ON_DISCONNECT~=false,9,function(value)
-    CONFIG.CLOSE_ON_DISCONNECT=value; saveNow()
-end)
+
 makeToggle(PAGE_SETTINGS, "Potato Mode (Disable 3D Viewport)", "Eliminates 3D rendering to run 4+ accounts smoothly", CONFIG.POTATO_MODE == true, 10, function(v)
     applyPotatoMode(v); saveNow()
 end)
