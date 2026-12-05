@@ -1949,29 +1949,41 @@ end
 --  ВЕБХУКИ DISCORD & TELEGRAM
 -- ══════════════════════════════════════════════════════════════════════
 function sendDiscordWebhook(title, description, colorHex)
-    local url = CONFIG.DISCORD_WEBHOOK_URL
-    if not url or url == "" then return false, "Enter a Discord webhook URL" end
-    local req = (syn and syn.request) or (http and http.request) or http_request or request
-    if type(req) ~= "function" then return false, "Executor HTTP request unavailable" end
-    local ok, response = pcall(req, {
-        Url=url, Method="POST", Timeout=10,
-        Headers={["Content-Type"]="application/json"},
-        Body=HttpService:JSONEncode({embeds={{
-            title=tostring(title), description=tostring(description),
-            color=tonumber(colorHex or "72adff",16),
-            footer={text="BSS Hopper · " .. player.Name},
-        }}}),
+    local url=tostring(CONFIG.DISCORD_WEBHOOK_URL or ""):match("^%s*(.-)%s*$")
+    if url=="" then return false,"Enter a Discord webhook URL" end
+    if not url:match("^https://[%w%.%-]*discord%.com/api/webhooks/") and not url:match("^https://discordapp%.com/api/webhooks/") then
+        return false,"Use the full Discord webhook URL"
+    end
+    url=url .. (url:find("?",1,true) and "&" or "?") .. "wait=true"
+    local req
+    local function choose(candidate)
+        if not req and type(candidate)=="function" then req=candidate end
+    end
+    choose(request); choose(http_request)
+    if type(syn)=="table" then choose(syn.request) end
+    if type(http)=="table" then choose(http.request) end
+    if type(fluxus)=="table" then choose(fluxus.request) end
+    if not req then return false,"Executor HTTP request unavailable" end
+    local encoded,payload=pcall(function()
+        return HttpService:JSONEncode({allowed_mentions={parse={}},embeds={{
+            title=tostring(title),description=tostring(description),
+            color=tonumber(colorHex or "72adff",16),footer={text="BSS Hopper"},
+        }}})
+    end)
+    if not encoded then return false,"Cannot encode webhook payload" end
+    local ok,response=pcall(req,{
+        Url=url,Method="POST",Headers={["Content-Type"]="application/json"},Body=payload,
     })
-    if not ok then return false, "HTTP transport failed" end
-    if type(response)~="table" then return false, "Executor returned no HTTP response" end
-    local status=tonumber(response.StatusCode or response.status_code or response.Status)
+    if not ok then return false,"Executor HTTP request failed (see network/executor settings)" end
+    if type(response)~="table" then return false,"Executor returned no HTTP response" end
+    local status=tonumber(response.StatusCode or response.status_code or response.Status or response.status)
     if status and status>=200 and status<300 then return true end
     local detail=""
     pcall(function()
         local body=HttpService:JSONDecode(response.Body or response.body or "{}")
-        if body.message then detail=" · " .. tostring(body.message) end
+        if body.message then detail=": " .. tostring(body.message):sub(1,180) end
     end)
-    return false, "HTTP " .. tostring(status or "unknown") .. detail
+    return false,"HTTP " .. tostring(status or "unknown") .. detail
 end
 
 function sendTelegramMessage(text)
@@ -9306,7 +9318,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.19",
+    Text = "v2.20",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10383,14 +10395,31 @@ local webhookTestStatus=new("TextLabel", {
     TextColor3=C.dim, Font=Enum.Font.GothamBold, TextSize=11,
     TextWrapped=true, LayoutOrder=5, Parent=PAGE_SETTINGS,
 })
-makeBtn(PAGE_SETTINGS, "Send Test Webhook Notification", "", C.card, 5, function()
-    CONFIG.DISCORD_WEBHOOK_URL=tostring(fDisc.Text):match("^%s*(.-)%s*$")
-    saveNow()
-    webhookTestStatus.Text="Sending…"
+HopperData.webhookTestBusy=false
+HopperData.webhookTestButton=makeBtn(PAGE_SETTINGS, "Send Test Webhook Notification", "", C.card, 5, function()
+    if HopperData.webhookTestBusy then return end
+    HopperData.webhookTestBusy=true
+    webhookTestStatus.Text="Sending test message…"
+    webhookTestStatus.TextColor3=C.dim
+    HopperData.webhookTestButton.Text="Sending test message…"
     task.spawn(function()
-        local ok, reason=sendDiscordWebhook("Test notification", "BSS Hopper · " .. player.Name, "72adff")
-        webhookTestStatus.Text=ok and "Test message delivered" or ("Failed: " .. tostring(reason))
-        webhookTestStatus.TextColor3=ok and C.accent or C.danger
+        local finished=false
+        local function finish(ok,reason)
+            if finished then return end
+            finished=true
+            HopperData.webhookTestBusy=false
+            local result=ok and "Test message delivered" or ("Failed: " .. tostring(reason))
+            webhookTestStatus.Text=result
+            webhookTestStatus.TextColor3=ok and C.accent or C.danger
+            HopperData.webhookTestButton.Text=ok and "Delivered · Send again" or "Failed · See message above"
+        end
+        task.delay(15,function() finish(false,"No response after 15 seconds; HTTP request may be blocked") end)
+        local ran,ok,reason=pcall(function()
+            CONFIG.DISCORD_WEBHOOK_URL=tostring(fDisc.Text):match("^%s*(.-)%s*$")
+            pcall(saveNow)
+            return sendDiscordWebhook("Test notification","BSS Hopper test message","72adff")
+        end)
+        if ran then finish(ok,reason) else finish(false,"Unexpected send error; reload Hopper") end
     end)
 end)
 
