@@ -362,6 +362,7 @@ local CONFIG = {
     SWAP_ON_ERROR_256 = true,
     REQUIRE_SERVER_SYNC = false,
     FAST_RARE_TWEEN = false,
+    ATLAS_IDLE_ENABLED = true,
     FAST_RARE_ITEMS = {},
     DISABLE_3D_RENDERING = false,
     AVOID_FRIENDS = true,
@@ -557,7 +558,7 @@ HopperData.SAVED_KEYS = {
     "PUFF_MIN_LEVEL_EPIC","PUFF_MIN_LEVEL_LEGENDARY","PUFF_MIN_LEVEL_MYTHIC",
     "WALK_SPEED_MULT","FLY_SPEED","JUMP_POWER","BACKPACK_FILL_THRESHOLD","HONEY_MAX_WAIT",
     "TOKEN_SCAN_INTERVAL","TOKEN_PATROL_TIME","FARM_REGION","ANTI_LAG","SUPER_OPTIMIZE","DISABLE_3D_RENDERING","AVOID_FRIENDS","SPRINKLER_KEYWORD","DIG_TOOL_KEYWORD",
-    "ENABLE_AUTO_SPRINKLER","SPRINKLER_COUNT","ATLAS_GRAPHICS","FAST_RARE_TWEEN","FAST_RARE_ITEMS",
+    "ENABLE_AUTO_SPRINKLER","SPRINKLER_COUNT","ATLAS_GRAPHICS","FAST_RARE_TWEEN","FAST_RARE_ITEMS","ATLAS_IDLE_ENABLED",
     "ENABLE_AUTO_DIG","FALLBACK_FARM_FIELD","IGNORE_TREAT_TOKENS","EMPTY_SLOT_KEYWORD","MY_HIVE_KEYWORD","CLAIM_TIMEOUT",
     "BURST_LOOT_ENABLED","BURST_LOOT_TIME","PREFER_LOW_PLAYERS","MAX_PLAYERS","MIN_PLAYERS","ATLAS_PRIORITY_TOKENS","ATLAS_PLANTERS","ATLAS_CONVERT","IGNORE_HONEY_TOKENS","CLOSE_ON_DISCONNECT","SWAP_ON_ERROR_256","REQUIRE_SERVER_SYNC",
     "CHECK_METEORS","CHECK_WINDY","WINDY_HOVER_HEIGHT","AUTO_HARVEST_PLANTERS","SHOW_PLANTER_HUD","PLANTER_HUD_COLLAPSED",
@@ -7785,11 +7786,13 @@ function Searcher:GetStats() return self.stats end
 HopperData.AtlasIdle = {wanted=false, loading=false, status="Atlas ready", retryAt=0}
 function HopperData.AtlasIdle.set(enabled)
     local idle = HopperData.AtlasIdle
+    enabled = enabled and CONFIG.ATLAS_IDLE_ENABLED ~= false
     idle.wanted = enabled
+    if not enabled then idle.status = "Atlas paused" end
     local bridge = _G.BssFarmerIdleBridge
     if bridge then
         local ok, err = pcall(bridge.SetIdle, enabled)
-        idle.status = ok and "Atlas · farming while queue is empty" or ("Atlas: " .. tostring(err))
+        idle.status = ok and (enabled and "Atlas · farming while queue is empty" or "Atlas paused") or ("Atlas: " .. tostring(err))
         return
     end
     if not enabled or idle.loading or os.clock() < idle.retryAt then return end
@@ -7804,11 +7807,11 @@ function HopperData.AtlasIdle.set(enabled)
             local deadline = os.clock() + 90
             repeat task.wait(0.25) until _G.BssFarmerIdleBridge or os.clock() > deadline or not alive()
             assert(_G.BssFarmerIdleBridge, "Atlas initialization timed out")
-            _G.BssFarmerIdleBridge.SetIdle(idle.wanted and alive())
+            _G.BssFarmerIdleBridge.SetIdle(idle.wanted and CONFIG.ATLAS_IDLE_ENABLED ~= false and alive())
         end)
         idle.loading = false
         idle.retryAt = os.clock() + 30
-        idle.status = ok and "Atlas · farming while queue is empty" or ("Atlas: " .. tostring(err))
+        idle.status = ok and (idle.wanted and "Atlas · farming while queue is empty" or "Atlas paused") or ("Atlas: " .. tostring(err))
     end)
 end
 
@@ -9254,7 +9257,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.13",
+    Text = "v2.14",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -9997,6 +10000,12 @@ local lastVal = new("TextLabel", {
 })
 
 -- 4. Quick Targets
+section(PAGE_HOME, "Atlas", 20)
+makeToggle(PAGE_HOME, "Atlas While Idle", "Farm with Atlas while the looter queue is empty", CONFIG.ATLAS_IDLE_ENABLED ~= false, 21, function(value)
+    CONFIG.ATLAS_IDLE_ENABLED = value
+    if not value then HopperData.AtlasIdle.set(false) end
+    saveNow()
+end)
 section(PAGE_HOME, "Quick Targets", 30)
 makeToggle(PAGE_HOME, "Loot Sprouts", "Automatically locate and harvest sprouts", CONFIG.CHECK_SPROUTS ~= false, 31, function(v)
     CONFIG.CHECK_SPROUTS = v; saveNow()
