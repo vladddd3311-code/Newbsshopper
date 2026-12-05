@@ -3725,6 +3725,7 @@ function viciousDefeatedMessageVisible()
 end
 
 function fightVicious(vicious)
+    if HopperData.AtlasIdle then HopperData.AtlasIdle.set(false) end
     if not vicious or not vicious.Parent then return false end
     vicious = getViciousTargetRoot(vicious) or vicious
     if not vicious or not vicious.Parent then return false end
@@ -4398,6 +4399,7 @@ local errorSwap={pending=false,started=false}
 local recoverySuspended = false
 
 function hopTo(jobId, placeId, isTaskHop)
+    if HopperData.AtlasIdle then HopperData.AtlasIdle.set(false) end
     if recoveryThread and coroutine.running() ~= recoveryThread then return false end
     if os.clock() < nextRecoveryAt then return false end
     if isTeleportInProgress and (os.clock() - lastTeleportAt < 10) then
@@ -7780,6 +7782,36 @@ function Searcher:GetStats() return self.stats end
 -- ══════════════════════════════════════════════════════════════════════
 --  РЕЖИМ: 💰 ЛУТАЮЩИЙ
 -- ══════════════════════════════════════════════════════════════════════
+HopperData.AtlasIdle = {wanted=false, loading=false, status="Atlas ready", retryAt=0}
+function HopperData.AtlasIdle.set(enabled)
+    local idle = HopperData.AtlasIdle
+    idle.wanted = enabled
+    local bridge = _G.BssFarmerIdleBridge
+    if bridge then
+        local ok, err = pcall(bridge.SetIdle, enabled)
+        idle.status = ok and "Atlas · farming while queue is empty" or ("Atlas: " .. tostring(err))
+        return
+    end
+    if not enabled or idle.loading or os.clock() < idle.retryAt then return end
+    idle.loading = true
+    idle.status = "Loading Atlas…"
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local source = game:HttpGet("https://raw.githubusercontent.com/vladddd3311-code/BssFarmer/main/BssFarmer.lua?t=" .. os.time())
+            local fn, compileError = loadstring(source)
+            assert(fn, compileError)
+            fn()
+            local deadline = os.clock() + 90
+            repeat task.wait(0.25) until _G.BssFarmerIdleBridge or os.clock() > deadline or not alive()
+            assert(_G.BssFarmerIdleBridge, "Atlas initialization timed out")
+            _G.BssFarmerIdleBridge.SetIdle(idle.wanted and alive())
+        end)
+        idle.loading = false
+        idle.retryAt = os.clock() + 30
+        idle.status = ok and "Atlas · farming while queue is empty" or ("Atlas: " .. tostring(err))
+    end)
+end
+
 local Looter = {}
 Looter.__index = Looter
 
@@ -7840,6 +7872,7 @@ local function isSproutLootProtected()
 end
 
 function Looter:harvest(sproutObj)
+    HopperData.AtlasIdle.set(false)
     local s = self.stats
     local sprout = sproutObj or findAnySprout() or findLootableSprout()
     if not sprout then return false end
@@ -8483,94 +8516,10 @@ function Looter:Start()
                     return
                 end
 
-                -- Ожидание задач от ищущих (опрос очереди) или фарм на выбранном поле
-                local fallbackField = atlasPlanterFarmField() or CONFIG.FALLBACK_FARM_FIELD
-                local canFallbackFarm = fallbackField and fallbackField ~= "" and fallbackField ~= "None"
-
-                -- ПРОВЕРКА: Если на сервере есть росток прямо перед уходом на запасное поле — собираем его!
-                local directSprout = (CONFIG.CHECK_SPROUTS ~= false) and findAnySprout() or nil
-                if directSprout then
-                    stopAutoDig()
-                    tokenCollectorBusy = false
-                    s.currentStatus = "Росток на сервере — лутаю!"
-                    if not hasOwnHive() then pcall(ensureHiveClaimed) end
-                    pcall(function() self:harvest(directSprout) end)
-                    if isBackpackFull() then pcall(makeHoney) end
-                    return
-                end
-
-                if canFallbackFarm then
-                    local fPart = getFieldPart(fallbackField)
-                    if fPart and alive() then
-                        if not hasOwnHive() then
-                            s.currentStatus = "Claiming hive before idle farming..."
-                            pcall(ensureHiveClaimed)
-                        end
-                        if isBackpackFull() then
-                            s.currentStatus = "Backpack full — converting honey..."
-                            stopAutoDig()
-                            pcall(makeHoney)
-                        else
-                            s.currentStatus = string.format("Idle farming @ %s...", tostring(fallbackField))
-                            local safeGround = getGroundPos(fPart.Position)
-                            local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-                            if root and safeGround then
-                                local dist = (Vector3.new(root.Position.X, 0, root.Position.Z) - Vector3.new(safeGround.X, 0, safeGround.Z)).Magnitude
-                                if dist > 35 then
-                                    moveRootToPosition(root, safeGround, 10)
-                                end
-                            end
-
-                            -- Автоматическая установка поливалок на поле
-                            if (CONFIG.ENABLE_AUTO_SPRINKLER ~= false) and ((looterLastSprinklerField ~= fallbackField) or (os.clock() - looterLastSprinklerTime > 300)) then
-                                s.currentStatus = string.format("Placing sprinklers on %s...", tostring(fallbackField))
-                                if useSprinklerBuilder then
-                                    pcall(useSprinklerBuilder, safeGround)
-                                end
-                                ensureHarvestToolEquipped()
-                                looterLastSprinklerField = fallbackField
-                                looterLastSprinklerTime = os.clock()
-                            end
-
-                            startAutoDig()
-                            collectTokensFor(1.8, function()
-                                if not alive() then return true end
-                                if (CONFIG.CHECK_SPROUTS ~= false) and findAnySprout() then return true end
-                                if (CONFIG.CHECK_METEORS ~= false) and findActiveMeteors() then return true end
-                                if (CONFIG.CHECK_VICIOUS ~= false) and findVicious() then return true end
-                                if isBackpackFull() then return true end
-                                return false
-                            end, safeGround, false)
-
-                            local foundSprout = (CONFIG.CHECK_SPROUTS ~= false) and findAnySprout() or nil
-                            if foundSprout then
-                                stopAutoDig()
-                                tokenCollectorBusy = false
-                                s.currentStatus = "Обнаружен росток! Переключаюсь с фарма поля..."
-                                if not hasOwnHive() then pcall(ensureHiveClaimed) end
-                                pcall(function() self:harvest(foundSprout) end)
-                                if isBackpackFull() then pcall(makeHoney) end
-                                return
-                            end
-                        end
-                    else
-                        stopAutoDig()
-                        if skipReason and skipReason ~= "" then
-                            s.currentStatus = "Waiting for tasks (" .. tostring(skipReason) .. ")..."
-                        else
-                            s.currentStatus = "Waiting for searcher tasks..."
-                        end
-                        task.wait(1)
-                    end
-                else
-                    stopAutoDig()
-                    if skipReason and skipReason ~= "" then
-                        s.currentStatus = "Waiting for tasks (" .. tostring(skipReason) .. ")..."
-                    else
-                        s.currentStatus = "Waiting for searcher tasks..."
-                    end
-                    task.wait(1)
-                end
+                stopAutoDig()
+                HopperData.AtlasIdle.set(true)
+                s.currentStatus = HopperData.AtlasIdle.status
+                task.wait(0.5)
             end)
             if not ok then
                 log("Лутающий", "Ошибка: " .. tostring(err))
@@ -8581,6 +8530,7 @@ function Looter:Start()
 end
 
 function Looter:Stop()
+    HopperData.AtlasIdle.set(false)
     if self.thread then pcall(task.cancel, self.thread); self.thread = nil end
     tokenCollectorBusy = false
     patrolTarget = nil
@@ -8960,6 +8910,13 @@ Hopper.instances = {
 HopperData.VALID_MODES = { searcher=true, looter=true, solo=true }
 
 function Hopper.SwitchMode(mode, skipSave)
+    CONFIG.CHECK_METEORS=false
+    CONFIG.CHECK_WINDY=false
+    CONFIG.CHECK_PUFFSHROOMS=false
+    CONFIG.AUTO_HARVEST_PLANTERS=false
+    CONFIG.SHOW_PLANTER_HUD=false
+    atlasPlanterCfg().enabled=false
+    if HopperData.AtlasIdle then HopperData.AtlasIdle.set(false) end
     cancelRareTween()
     flightStopRequested = true
     pcall(stopFlightNow)
@@ -9032,19 +8989,19 @@ local old = PlayerGui:FindFirstChild("BssHopperGui")
 if old then old:Destroy() end
 
 C = {
-    bg = Color3.fromRGB(13, 15, 24),
-    panel = Color3.fromRGB(20, 23, 36),
+    bg = Color3.fromRGB(12, 17, 26),
+    panel = Color3.fromRGB(18, 25, 37),
     sidebar = Color3.fromRGB(16, 19, 30),
-    card = Color3.fromRGB(25, 29, 44),
+    card = Color3.fromRGB(24, 33, 48),
     cardHover = Color3.fromRGB(33, 38, 57),
-    cardHi = Color3.fromRGB(39, 36, 65),
+    cardHi = Color3.fromRGB(29, 43, 64),
     field = Color3.fromRGB(19, 22, 34),
-    border = Color3.fromRGB(48, 54, 76),
-    borderActive = Color3.fromRGB(166, 151, 247),
+    border = Color3.fromRGB(48, 65, 87),
+    borderActive = Color3.fromRGB(114, 173, 255),
     text = Color3.fromRGB(235, 238, 249),
     dim = Color3.fromRGB(150, 160, 188),
-    accent = Color3.fromRGB(166, 151, 247),
-    accent2 = Color3.fromRGB(66, 57, 106),
+    accent = Color3.fromRGB(114, 173, 255),
+    accent2 = Color3.fromRGB(35, 67, 110),
     danger = Color3.fromRGB(239, 68, 68),     -- #ef4444 Red
     warn = Color3.fromRGB(245, 158, 11),      -- #f59e0b Amber
 }
@@ -9136,7 +9093,7 @@ local planterHudFrame = new("Frame", {
     BorderSizePixel = 0,
     Active = true,
     Draggable = true,
-    Visible = (CONFIG.SHOW_PLANTER_HUD ~= false),
+    Visible = false,
     Parent = gui,
 })
 round(planterHudFrame, 10)
@@ -9297,7 +9254,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.12",
+    Text = "v2.13",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -9482,7 +9439,7 @@ local function makeTab(icon, label, key)
         Parent = sidebar,
     })
     tabOrder = tabOrder + 1
-    round(b, 8)
+    round(b, 11)
 
     local bar = new("Frame", {
         Size = UDim2.new(0, 3, 1, -12),
@@ -9523,7 +9480,7 @@ end
 
 makeTab("D", "Dashboard", "main")
 makeTab("S", "Sprouts", "sprouts")
-makeTab("P", "Planters & Mobs", "planters_mobs")
+makeTab("P", "Combat", "planters_mobs")
 makeTab("L", "Looted", "looted")
 makeTab("C", "Configs", "configs")
 makeTab("G", "Settings", "settings")
@@ -9715,7 +9672,7 @@ local function makeBtn(parent, text, icon, col, order, onClick)
         LayoutOrder = order,
         Parent = parent,
     })
-    round(b, 8)
+    round(b, 11)
     stroke(b, C.border, 1)
 
     local row = new("Frame", {
@@ -10039,76 +9996,6 @@ local lastVal = new("TextLabel", {
     Parent = lastCard,
 })
 
--- 3. Looter Idle Farming Field Selector
-section(PAGE_HOME, "Looter Idle Farming (When No Sprouts)", 20)
-local farmBox = new("Frame", {
-    Size = UDim2.new(1, 0, 0, 60),
-    BackgroundColor3 = C.card,
-    BorderSizePixel = 0,
-    LayoutOrder = 21,
-    Parent = PAGE_HOME,
-})
-round(farmBox, 10)
-stroke(farmBox, C.border, 1)
-
-new("TextLabel", {
-    Size = UDim2.new(1, -24, 0, 14),
-    Position = UDim2.new(0, 12, 0, 6),
-    BackgroundTransparency = 1,
-    Text = "FALLBACK FARM FIELD (LOOTER ONLY)",
-    TextColor3 = C.dim,
-    Font = Enum.Font.GothamBold,
-    TextSize = 8,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    Parent = farmBox,
-})
-
-local farmFieldBtn = new("TextButton", {
-    Size = UDim2.new(1, -24, 0, 28),
-    Position = UDim2.new(0, 12, 0, 24),
-    BackgroundColor3 = C.field,
-    Text = "",
-    BorderSizePixel = 0,
-    AutoButtonColor = false,
-    Parent = farmBox,
-})
-round(farmFieldBtn, 6)
-stroke(farmFieldBtn, C.border, 1)
-
-new("TextLabel", {
-    Size = UDim2.new(0, 22, 1, 0),
-    Position = UDim2.new(0, 8, 0, 0),
-    BackgroundTransparency = 1,
-    Text = "📍",
-    Font = Enum.Font.GothamBold,
-    TextSize = 13,
-    Parent = farmFieldBtn,
-})
-
-farmFieldText = new("TextLabel", {
-    Size = UDim2.new(1, -130, 1, 0),
-    Position = UDim2.new(0, 32, 0, 0),
-    BackgroundTransparency = 1,
-    Text = tostring(CONFIG.FALLBACK_FARM_FIELD or "None"),
-    TextColor3 = C.text,
-    Font = Enum.Font.GothamBold,
-    TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    Parent = farmFieldBtn,
-})
-
-new("TextLabel", {
-    Size = UDim2.new(0, 110, 1, 0),
-    Position = UDim2.new(1, -118, 0, 0),
-    BackgroundTransparency = 1,
-    Text = "Change Field  ▼",
-    TextColor3 = C.accent,
-    Font = Enum.Font.GothamBold,
-    TextSize = 10,
-    TextXAlignment = Enum.TextXAlignment.Right,
-    Parent = farmFieldBtn,
-})
-
 -- 4. Quick Targets
 section(PAGE_HOME, "Quick Targets", 30)
 makeToggle(PAGE_HOME, "Loot Sprouts", "Automatically locate and harvest sprouts", CONFIG.CHECK_SPROUTS ~= false, 31, function(v)
@@ -10117,19 +10004,6 @@ end)
 makeToggle(PAGE_HOME, "Hunt Vicious Bee", "Attack wild Vicious Bees on fields", CONFIG.CHECK_VICIOUS ~= false, 32, function(v)
     CONFIG.CHECK_VICIOUS = v; saveNow()
 end)
-makeToggle(PAGE_HOME, "Loot Meteor Shower", "Collect all falling mythic meteor tokens", CONFIG.CHECK_METEORS ~= false, 33, function(v)
-    CONFIG.CHECK_METEORS = v; saveNow()
-end)
-makeToggle(PAGE_HOME, "Hunt Windy Bee", "Fight wild Windy Bee in cloud", CONFIG.CHECK_WINDY, 34, function(v)
-    CONFIG.CHECK_WINDY = v; saveNow()
-end)
-makeToggle(PAGE_HOME, "Farm Puffshrooms", "Pop and collect puffshroom spores", CONFIG.CHECK_PUFFSHROOMS, 35, function(v)
-    CONFIG.CHECK_PUFFSHROOMS = v; saveNow()
-end)
-makeToggle(PAGE_HOME, "Auto Harvest Planters", "Harvest full planters & auto replant", CONFIG.AUTO_HARVEST_PLANTERS, 36, function(v)
-    CONFIG.AUTO_HARVEST_PLANTERS = v; atlasPlanterCfg().enabled=v; saveNow()
-end)
-
 -- ══════════════════════════════════════════════════════════════════════
 --  TAB 2: SPROUTS
 -- ══════════════════════════════════════════════════════════════════════
@@ -10283,122 +10157,6 @@ local PAGE_PLANTERS_MOBS = new("Frame", {
 })
 new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = PAGE_PLANTERS_MOBS })
 
-section(PAGE_PLANTERS_MOBS,"Planters · Atlas",1)
-planterEngineLabel=new("TextLabel",{Size=UDim2.new(1,0,0,30),BackgroundTransparency=1,
-    Text=planterState.status,TextColor3=C.dim,Font=Enum.Font.GothamBold,TextSize=11,LayoutOrder=6,Parent=PAGE_PLANTERS_MOBS})
-do
-    local cfg=atlasPlanterCfg()
-    local controls={}
-    local function group(parent,order)
-        local frame=new("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,
-            BackgroundTransparency=1,LayoutOrder=order,Parent=parent})
-        new("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,6),Parent=frame})
-        return frame
-    end
-    local function select(parent,label,options,value,order,changed)
-        local frame=group(parent,order)
-        local list
-        local button=makeBtn(frame,label..": "..tostring(value),"",C.card,1,function() list.Visible=not list.Visible end)
-        list=group(frame,2); list.Visible=false
-        for index,option in ipairs(options) do
-            makeBtn(list,option,"",C.field,index,function()
-                changed(option); button.Text=label..": "..option; list.Visible=false; saveNow()
-            end)
-        end
-    end
-    local function number(parent,label,table_,key,min,max,order)
-        local input=makeField(parent,label,table_[key],tostring(min),order,function(value)
-            local n=tonumber(value)
-            if n and n>=min and n<=max then table_[key]=n; saveNow() end
-        end)
-        controls[#controls+1]=function() input.Text=tostring(table_[key]) end
-    end
-    local function toggle(parent,label,table_,key,order)
-        local set=makeToggle(parent,label,nil,table_[key]==true,order,function(value) table_[key]=value; saveNow() end)
-        controls[#controls+1]=function() set(table_[key]==true) end
-    end
-    local function conditions(parent,settings,order)
-        toggle(parent,"Don't Harvest Smoking",settings,"ignoresmoking",order)
-        toggle(parent,"Harvest At Percentage",settings,"harvestatpercentage",order+1)
-        number(parent,"Harvest At (%)",settings,"harvestat",1,100,order+2)
-        toggle(parent,"Harvest After Time",settings,"harvestaftertime",order+3)
-        number(parent,"Time To Harvest (hours)",settings,"timetoharvest",1,24,order+4)
-    end
-    makeToggle(PAGE_PLANTERS_MOBS,"Auto Planters","Atlas harvesting and placement · up to 3 planters",cfg.enabled,2,function(value)
-        cfg.enabled=value; CONFIG.AUTO_HARVEST_PLANTERS=value; saveNow()
-    end)
-    local modes={}
-    select(PAGE_PLANTERS_MOBS,"Method",{"Manual","Nectar","Cycles"},cfg.method,3,function(value)
-        cfg.method=value
-        for name,frame in pairs(modes) do frame.Visible=name==value end
-    end)
-    for _,name in ipairs({"Manual","Nectar","Cycles"}) do
-        modes[name]=group(PAGE_PLANTERS_MOBS,4); modes[name].Visible=cfg.method==name
-    end
-    local planterNames={"None"}
-    for name in pairs(HopperData.ATLAS_PLANTER_INFO) do if string.find(name,"Planter",1,true) then planterNames[#planterNames+1]=name end end
-    table.sort(planterNames)
-    local fields={"None"}; for _,field in ipairs(HopperData.ALL_BSS_FIELDS) do fields[#fields+1]=field end
-    toggle(modes.Manual,"Farm In Field",cfg.manual,"farmfield",1)
-    for i=1,3 do
-        local slot=cfg.manual["planter"..i]
-        section(modes.Manual,"Planter "..i,i*20)
-        toggle(modes.Manual,"Auto Harvest",slot,"harvest",i*20+1)
-        toggle(modes.Manual,"Auto Plant",slot,"plant",i*20+2)
-        select(modes.Manual,"Planter",planterNames,slot.planter,i*20+3,function(value) slot.planter=value end)
-        for j=1,4 do
-            local key="field"..j
-            select(modes.Manual,"Field "..j,fields,slot[key],i*20+3+j,function(value) slot[key]=value end)
-        end
-        conditions(modes.Manual,slot,i*20+8)
-    end
-    local n=cfg.nectar
-    select(modes.Nectar,"Preset",{"Custom","Blue","Red","White"},n.preset,1,function(value)
-        n.preset=value
-        local orders={Blue={"comforting","motivating","satisfying","refreshing","invigorating"},
-            Red={"invigorating","refreshing","motivating","satisfying","comforting"},
-            White={"satisfying","motivating","refreshing","comforting","invigorating"}}
-        for i,key in ipairs(orders[value] or {}) do n[key]=true; n[key.."p"]=i; n[key.."min2"]=i<4 and 18 or i==4 and 15 or 10 end
-        for _,update in ipairs(controls) do update() end
-    end)
-    toggle(modes.Nectar,"Farm In Field",n,"farmfield",2)
-    toggle(modes.Nectar,"Ignore Field Degradation",n,"ignorefielddeg",3)
-    conditions(modes.Nectar,n,4)
-    if type(n.allowedplanters)~="table" then n.allowedplanters={} end
-    if type(n.blacklistedfields)~="table" then n.blacklistedfields={} end
-    local allowed=group(modes.Nectar,10); allowed.Visible=false
-    makeBtn(modes.Nectar,"Allowed Planters","+",C.card,9,function() allowed.Visible=not allowed.Visible end)
-    for i,name in ipairs(planterNames) do if name~="None" then toggle(allowed,name,n.allowedplanters,name,i) end end
-    local blocked=group(modes.Nectar,12); blocked.Visible=false
-    makeBtn(modes.Nectar,"Blocked Fields","+",C.card,11,function() blocked.Visible=not blocked.Visible end)
-    for i,field in ipairs(HopperData.ALL_BSS_FIELDS) do toggle(blocked,field,n.blacklistedfields,field,i) end
-    for i,key in ipairs({"comforting","motivating","satisfying","refreshing","invigorating"}) do
-        section(modes.Nectar,key.." Nectar",20+i*4)
-        toggle(modes.Nectar,"Farm "..key,n,key,21+i*4)
-        number(modes.Nectar,"Priority (1 = first)",n,key.."p",1,5,22+i*4)
-        number(modes.Nectar,"Minimum (hours)",n,key.."min2",1,24,23+i*4)
-    end
-    local cycleFrames={}
-    select(modes.Cycles,"Edit Cycle",{"1","2","3","4","5"},"1",1,function(value)
-        for i,frame in ipairs(cycleFrames) do frame.Visible=i==tonumber(value) end
-    end)
-    for i=1,5 do
-        local cycle=cfg.cycles["cycle"..i]
-        local frame=group(modes.Cycles,2); frame.Visible=i==1; cycleFrames[i]=frame
-        for j=1,3 do
-            local slot=cycle["planter"..j]
-            select(frame,"Planter "..j,planterNames,slot.planter,j*2,function(value) slot.planter=value end)
-            select(frame,"Field "..j,fields,slot.field,j*2+1,function(value) slot.field=value end)
-        end
-        conditions(frame,cycle,10)
-    end
-    makeToggle(PAGE_PLANTERS_MOBS,"Show Planter Timers HUD",nil,CONFIG.SHOW_PLANTER_HUD~=false,5,function(value)
-        CONFIG.SHOW_PLANTER_HUD=value
-        if planterHudFrame then planterHudFrame.Visible=value end
-        saveNow()
-    end)
-end
-
 section(PAGE_PLANTERS_MOBS, "Bosses & Events", 10)
 makeToggle(PAGE_PLANTERS_MOBS, "Hunt Vicious Bee", "Defeat Vicious Bee whenever spawned", CONFIG.CHECK_VICIOUS ~= false, 11, function(v)
     CONFIG.CHECK_VICIOUS = v; saveNow()
@@ -10528,20 +10286,6 @@ end)
 local fVicChannel = makeField(PAGE_PLANTERS_MOBS, "Discord Channel ID (Vicious Alerts)", CONFIG.VICIOUS_CHANNEL_ID or "", "Channel ID", 14, function(val)
     CONFIG.VICIOUS_CHANNEL_ID = val
     saveNow()
-end)
-
-makeToggle(PAGE_PLANTERS_MOBS, "Loot Meteor Shower", "Collect falling meteor tokens on target fields", CONFIG.CHECK_METEORS ~= false, 15, function(v)
-    CONFIG.CHECK_METEORS = v; saveNow()
-end)
-makeToggle(PAGE_PLANTERS_MOBS, "Hunt Windy Bee in Cloud", "Fly up and battle wild Windy Bee", CONFIG.CHECK_WINDY ~= false, 16, function(v)
-    CONFIG.CHECK_WINDY = v; saveNow()
-end)
-local fWindyH = makeField(PAGE_PLANTERS_MOBS, "Windy Bee Hover Height (studs)", CONFIG.WINDY_HOVER_HEIGHT or 32, "32", 17, function(val)
-    local n = tonumber(val)
-    if n and n >= 15 and n <= 60 then CONFIG.WINDY_HOVER_HEIGHT = n; saveNow() end
-end)
-makeToggle(PAGE_PLANTERS_MOBS, "Farm Puffshrooms", "Pop puffshrooms and gather rare spores", CONFIG.CHECK_PUFFSHROOMS ~= false, 18, function(v)
-    CONFIG.CHECK_PUFFSHROOMS = v; saveNow()
 end)
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -11206,7 +10950,7 @@ local function openFieldPicker()
     updateFieldPickerUI()
     pickerOverlay.Visible = true
 end
-farmFieldBtn.MouseButton1Click:Connect(openFieldPicker)
+
 pickerCloseBtn.MouseButton1Click:Connect(function() pickerOverlay.Visible = false end)
 pickerOverlay.MouseButton1Click:Connect(function() pickerOverlay.Visible = false end)
 
