@@ -1987,34 +1987,61 @@ function sendDiscordWebhook(title, description, colorHex)
 end
 
 function sendTelegramMessage(text)
-    if true then return end -- No external notifications in local-only mode.
-    local token = CONFIG.TELEGRAM_BOT_TOKEN
-    local chatId = CONFIG.TELEGRAM_CHAT_ID
-    if not token or token == "" or not chatId or chatId == "" then return end
-    local url = string.format("https://api.telegram.org/bot%s/sendMessage", token)
-    local body = {
-        chat_id = chatId,
-        text = "🐝 *BSS Hopper*\n" .. tostring(text),
-        parse_mode = "Markdown",
-    }
-    task.spawn(function()
-        local raw = HttpService:JSONEncode(body)
-        local req = (syn and syn.request) or (http and http.request) or http_request or request
-        if req then
-            pcall(function()
-                req({
-                    Url = url, Method = "POST",
-                    Headers = { ["Content-Type"] = "application/json" },
-                    Body = raw
-                })
-            end)
-        end
+    local token=tostring(CONFIG.TELEGRAM_BOT_TOKEN or ""):match("^%s*(.-)%s*$")
+    local chatId=tostring(CONFIG.TELEGRAM_CHAT_ID or ""):match("^%s*(.-)%s*$")
+    if token=="" or chatId=="" then return false,"Enter Telegram bot token and chat ID" end
+    local req
+    local function choose(fn) if not req and type(fn)=="function" then req=fn end end
+    choose(request);choose(http_request)
+    if type(syn)=="table" then choose(syn.request) end
+    if type(http)=="table" then choose(http.request) end
+    if type(fluxus)=="table" then choose(fluxus.request) end
+    if not req then return false,"Executor HTTP request unavailable" end
+    local ok,response=pcall(function()
+        return req({Url="https://api.telegram.org/bot" .. token .. "/sendMessage",Method="POST",
+            Headers={["Content-Type"]="application/json"},
+            Body=HttpService:JSONEncode({chat_id=chatId,text="BSS Hopper\n" .. tostring(text)})})
     end)
+    if not ok or type(response)~="table" then return false,"Telegram HTTP request failed" end
+    local decoded,body=pcall(function() return HttpService:JSONDecode(response.Body or response.body or "") end)
+    if decoded and type(body)=="table" and body.ok==true then return true end
+    return false,"Telegram rejected request (check bot token, chat ID and /start)"
 end
 
-function notifyAllWebhooks(title, text, colorHex)
-    sendDiscordWebhook(title, text, colorHex)
-    sendTelegramMessage("*" .. tostring(title) .. "*\n" .. tostring(text))
+function sendConfiguredNotifications(title,text,color)
+    local jobs={}
+    if tostring(CONFIG.DISCORD_WEBHOOK_URL or ""):match("%S") then
+        jobs[#jobs+1]={name="Discord",send=function() return sendDiscordWebhook(title,text,color) end}
+    end
+    if tostring(CONFIG.TELEGRAM_BOT_TOKEN or ""):match("%S") and tostring(CONFIG.TELEGRAM_CHAT_ID or ""):match("%S") then
+        jobs[#jobs+1]={name="Telegram",send=function() return sendTelegramMessage(title .. "\n" .. text) end}
+    end
+    if #jobs==0 then return false,"Configure Discord OR Telegram" end
+    for _,job in ipairs(jobs) do
+        task.spawn(function()
+            local ran,ok,reason=pcall(job.send)
+            job.ok=ran and ok==true
+            job.reason=ran and reason or "Send failed"
+            job.done=true
+        end)
+    end
+    local deadline=os.clock()+14
+    repeat
+        local complete=true
+        for _,job in ipairs(jobs) do if not job.done then complete=false end end
+        if complete then break end
+        task.wait(0.1)
+    until os.clock()>=deadline
+    local messages={};local success=true
+    for _,job in ipairs(jobs) do
+        success=success and job.ok==true
+        messages[#messages+1]=job.name .. ": " .. (job.ok and "Delivered" or tostring(job.reason or "No response"))
+    end
+    return success,table.concat(messages," · ")
+end
+
+function notifyAllWebhooks(title,text,colorHex)
+    task.spawn(function() sendConfiguredNotifications(title,text,colorHex) end)
 end
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -2390,7 +2417,7 @@ function sendPeriodicLootReport()
     end
     if page~="" then pages[#pages+1]=page end
     for index,description in ipairs(pages) do
-        if not sendDiscordWebhook("Farm report " .. index .. "/" .. #pages,description,"72adff") then
+        if not sendConfiguredNotifications("Farm report " .. index .. "/" .. #pages,description,"72adff") then
             log("Report","Webhook failed; totals retained for retry")
             return false
         end
@@ -2409,7 +2436,7 @@ task.spawn(function()
         pcall(sampleReportInventory)
         persistReport()
         local interval=math.max(1,tonumber(CONFIG.PERIODIC_REPORT_INTERVAL) or 15)*60
-        if CONFIG.PERIODIC_REPORT_ENABLED~=false and CONFIG.DISCORD_WEBHOOK_URL~=""
+        if CONFIG.PERIODIC_REPORT_ENABLED~=false and (tostring(CONFIG.DISCORD_WEBHOOK_URL or ""):match("%S") or (tostring(CONFIG.TELEGRAM_BOT_TOKEN or ""):match("%S") and tostring(CONFIG.TELEGRAM_CHAT_ID or ""):match("%S")))
             and os.time()-HopperData.report.lastReport>=interval and os.clock()>=retryAt then
             retryAt=os.clock()+30
             pcall(sendPeriodicLootReport)
@@ -9318,7 +9345,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.20",
+    Text = "v2.21",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10396,7 +10423,7 @@ local webhookTestStatus=new("TextLabel", {
     TextWrapped=true, LayoutOrder=5, Parent=PAGE_SETTINGS,
 })
 HopperData.webhookTestBusy=false
-HopperData.webhookTestButton=makeBtn(PAGE_SETTINGS, "Send Test Webhook Notification", "", C.card, 5, function()
+HopperData.webhookTestButton=makeBtn(PAGE_SETTINGS, "Send Test Notification", "", C.card, 5, function()
     if HopperData.webhookTestBusy then return end
     HopperData.webhookTestBusy=true
     webhookTestStatus.Text="Sending test message…"
@@ -10408,7 +10435,7 @@ HopperData.webhookTestButton=makeBtn(PAGE_SETTINGS, "Send Test Webhook Notificat
             if finished then return end
             finished=true
             HopperData.webhookTestBusy=false
-            local result=ok and "Test message delivered" or ("Failed: " .. tostring(reason))
+            local result=tostring(reason or (ok and "Delivered" or "Send failed"))
             webhookTestStatus.Text=result
             webhookTestStatus.TextColor3=ok and C.accent or C.danger
             HopperData.webhookTestButton.Text=ok and "Delivered · Send again" or "Failed · See message above"
@@ -10416,8 +10443,10 @@ HopperData.webhookTestButton=makeBtn(PAGE_SETTINGS, "Send Test Webhook Notificat
         task.delay(15,function() finish(false,"No response after 15 seconds; HTTP request may be blocked") end)
         local ran,ok,reason=pcall(function()
             CONFIG.DISCORD_WEBHOOK_URL=tostring(fDisc.Text):match("^%s*(.-)%s*$")
+            CONFIG.TELEGRAM_BOT_TOKEN=tostring(fTgToken.Text):match("^%s*(.-)%s*$")
+            CONFIG.TELEGRAM_CHAT_ID=tostring(fTgChat.Text):match("^%s*(.-)%s*$")
             pcall(saveNow)
-            return sendDiscordWebhook("Test notification","BSS Hopper test message","72adff")
+            return sendConfiguredNotifications("Test notification","BSS Hopper test message","72adff")
         end)
         if ran then finish(ok,reason) else finish(false,"Unexpected send error; reload Hopper") end
     end)
