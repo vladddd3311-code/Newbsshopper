@@ -565,7 +565,7 @@ HopperData.SAVED_KEYS = {
     "PLANTERS_CONFIG","PUFF_AUTO_BOOST_EPIC","PUFF_SELECTED_BOOSTS","PUFF_MIN_LEVEL","PUFF_MAX_LEVEL",
     "DISCORD_WEBHOOK_URL","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID",
     "PERIODIC_REPORT_ENABLED","PERIODIC_REPORT_INTERVAL",
-    "POTATO_MODE","TARGET_FPS","AUTO_POTATO_ON_SEARCHER","SEARCHER_BROADCAST_MODE","TELEGRAM_BOT_POLLING","ALERT_ULTRA_RARE_ITEMS",
+    "SEARCHER_DISABLE_3D","POTATO_MODE","TARGET_FPS","AUTO_POTATO_ON_SEARCHER","SEARCHER_BROADCAST_MODE","TELEGRAM_BOT_POLLING","ALERT_ULTRA_RARE_ITEMS",
 }
 
 teleportSnapshot = function()
@@ -4099,12 +4099,28 @@ do
     local function raw(action,extra)
         local data={account=tostring(player.UserId),placeId=game.PlaceId,jobId=game.JobId,token=ServerSync.token}
         for key,value in pairs(extra or {}) do data[key]=value end
+        if CONFIG.MODE=="looter" and ServerSync.graphicsDirty then
+            data.searcherDisable3d=CONFIG.SEARCHER_DISABLE_3D==true
+        end
         local req=(syn and syn.request) or (http and http.request) or http_request or request
         if type(req)~="function" then return nil end
         local ok,result=pcall(function()
             local response=req({Url="http://127.0.0.1:18889/servers/"..action,Method="POST",Timeout=3,
                 Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(data)})
-            return HttpService:JSONDecode(response.Body or response.body)
+            local decoded=HttpService:JSONDecode(response.Body or response.body)
+            if type(decoded.searcherDisable3d)=="boolean" then
+                if not ServerSync.graphicsDirty or decoded.searcherDisable3d==CONFIG.SEARCHER_DISABLE_3D then
+                    ServerSync.graphicsDirty=false
+                    if CONFIG.SEARCHER_DISABLE_3D~=decoded.searcherDisable3d then
+                        CONFIG.SEARCHER_DISABLE_3D=decoded.searcherDisable3d
+                        if saveNow then saveNow() end
+                    end
+                    if CONFIG.MODE=="searcher" then
+                        game:GetService("RunService"):Set3dRenderingEnabled(not decoded.searcherDisable3d)
+                    end
+                end
+            end
+            return decoded
         end)
         if ok and type(result)=="table" then return result end
     end
@@ -7135,29 +7151,9 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
             end
 
             local rootPos = root.Position
-            -- Мгновенно исключаем только что взятый токен, не дожидаясь пока BSS его удалит
-            if activeTokenObj then
-                if not activeTokenObj.Parent or collectedTokens[activeTokenObj] then
-                    activeTokenObj = nil
-                else
-                    local p = worldPos(activeTokenObj)
-                    if p then
-                        local dx = p.X - rootPos.X
-                        local dz = p.Z - rootPos.Z
-                        if (dx * dx + dz * dz) <= 18.0 then
-                            collectedTokens[activeTokenObj] = true
-                            pcall(function()
-                                local tName = resolveTokenName(activeTokenObj)
-                                if tName and tName ~= "token" and recordLootItem then
-                                    recordLootItem(tName, 1)
-                                end
-                            end)
-                            activeTokenObj = nil
-                        end
-                    else
-                        activeTokenObj = nil
-                    end
-                end
+            -- Proximity does not confirm pickup. Keep approaching until the token disappears.
+            if activeTokenObj and not activeTokenObj.Parent then
+                activeTokenObj = nil
             end
 
             -- Поиск токенов внутри и вокруг поля
@@ -7176,15 +7172,7 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
                     if CONFIG.FAST_RARE_TWEEN and distSq > 6.25 and distSq < bestRareDist and isFastRare(tobj) then
                         bestRare, bestRareDist = token, distSq
                     end
-                    if distSq <= 6.25 then
-                        collectedTokens[tobj] = true
-                        pcall(function()
-                            local tName = resolveTokenName(tobj)
-                            if tName and tName ~= "token" and recordLootItem then
-                                recordLootItem(tName, 1)
-                            end
-                        end)
-                    else
+                    do
                         local isLink = (token.priority == 0) or (token.isLink == true)
                         local p = isLink and 0 or token.priority
                         if p < 999 then
@@ -7316,7 +7304,8 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
                 local dist = flatDelta.Magnitude
 
                 local currentSpd = getCalculatedWalkSpeed(isP1 or isBurstLootActive)
-                if dist > 1.2 then
+                if activeTokenObj and dist < 7 then currentSpd = math.min(currentSpd, 12) end
+                if dist > (activeTokenObj and 0.35 or 1.2) then
                     local moveDir = flatDelta.Unit
                     humanoid.AutoRotate = true
                     humanoid:Move(moveDir, false)
@@ -9257,7 +9246,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.14",
+    Text = "v2.15",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10000,6 +9989,12 @@ local lastVal = new("TextLabel", {
 })
 
 -- 4. Quick Targets
+makeToggle(PAGE_HOME, "Disable 3D on Searchers", "Shared setting · applies to connected Searcher accounts", CONFIG.SEARCHER_DISABLE_3D==true, 19, function(value)
+    CONFIG.SEARCHER_DISABLE_3D=value
+    ServerSync.graphicsDirty=true
+    saveNow()
+    task.spawn(function() ServerSync.request("graphics") end)
+end)
 section(PAGE_HOME, "Atlas", 20)
 makeToggle(PAGE_HOME, "Atlas While Idle", "Farm with Atlas while the looter queue is empty", CONFIG.ATLAS_IDLE_ENABLED ~= false, 21, function(value)
     CONFIG.ATLAS_IDLE_ENABLED = value

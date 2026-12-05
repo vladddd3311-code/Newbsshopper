@@ -9,6 +9,9 @@ from server_coordinator import ServerCoordinator
 
 COORDINATOR = ServerCoordinator(Path(__file__).with_name('shared_servers.json'), warmup=6)
 
+GRAPHICS_FILE = Path(__file__).with_name('searcher_graphics.json')
+GRAPHICS_LOCK = threading.Lock()
+GRAPHICS = json.loads(GRAPHICS_FILE.read_text(encoding='utf-8')) if GRAPHICS_FILE.exists() else {}
 QUEUE = {}
 LOCK = threading.Lock()
 RANK = dict(basic=1, common=1, moon=2, rare=3, gummy=4, epic=5,
@@ -31,6 +34,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, status, data):
+        with GRAPHICS_LOCK:
+            data = dict(data, **GRAPHICS)
         body = json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
@@ -65,6 +70,16 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError('object required')
+            if path.startswith('/servers/') and 'searcherDisable3d' in data:
+                if type(data['searcherDisable3d']) is not bool:
+                    raise ValueError('boolean required')
+                with GRAPHICS_LOCK:
+                    GRAPHICS['searcherDisable3d'] = data['searcherDisable3d']
+                    temp = GRAPHICS_FILE.with_suffix('.tmp')
+                    temp.write_text(json.dumps(GRAPHICS), encoding='utf-8')
+                    temp.replace(GRAPHICS_FILE)
+            if path == '/servers/graphics':
+                return self.reply(200, dict(ok=True, **COORDINATOR.state(data.get('placeId', ''))))
             if path.startswith('/servers/'):
                 return self.reply(200, COORDINATOR.request(path.rsplit('/', 1)[1], data))
             kind = kinds.get(path)
