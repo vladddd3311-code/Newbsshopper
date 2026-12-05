@@ -11393,6 +11393,15 @@ for _,name in ipairs({"Honey","Sunflower Seed","Strawberry","Blueberry","Pineapp
     TRACKED_BAG_ITEMS[#TRACKED_BAG_ITEMS+1]={name=name,icon="·",color=C.accent}
 end
 
+HopperData.bagIcons={
+ ["Strawberry"]="1952740625",["Blueberry"]="2028453802",["Pineapple"]="1952796032",["Coconut"]="3012679515",
+ ["Bitterberry"]="4483236276",["Gumdrops"]="1838129169",["Royal Jelly"]="1471882621",["Moon Charm"]="2306224708",
+ ["Field Dice"]="2863468407",["Jelly Beans"]="3080740120",["Silver Egg"]="1471848094",["Gifted Silver Egg"]="1987253833",
+ ["Festive Planter"]="8310370747",
+}
+HopperData.bagWikiImages={
+ ["Ant Pass"]="d/da/Ant_Pass.png",["Festive Bean"]="1/1b/Festive_Bean.png",Honey="c/c6/Honey.png",["Micro-Converter"]="7/71/Micro-Converter.png",Stinger="b/b6/Stinger.png",
+}
 local bagItemLabels = {}
 for idx, itemMeta in ipairs(TRACKED_BAG_ITEMS) do
     local card = new("Frame", {
@@ -11404,18 +11413,36 @@ for idx, itemMeta in ipairs(TRACKED_BAG_ITEMS) do
     round(card, 6)
     stroke(card, C.border, 1)
 
-    local asset
+    local asset=tonumber(HopperData.bagIcons[itemMeta.name])
     for _,entry in ipairs(HopperData.FAST_RARE_OPTIONS) do
         if entry[1]==itemMeta.name or (itemMeta.name=="Ticket" and entry[1]=="Tickets") then asset=tonumber(entry[2]);break end
     end
     asset=asset or tonumber(HopperData.ATLAS_TREAT_ICONS[itemMeta.name])
-    if asset then
-        new("ImageLabel",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(0,5,0.5,-11),
-            BackgroundTransparency=1,Image="rbxassetid://" .. tostring(asset),ScaleType=Enum.ScaleType.Fit,Parent=card})
-    else
-        new("TextLabel",{Size=UDim2.new(0,22,1,0),Position=UDim2.fromOffset(5,0),BackgroundTransparency=1,
-            Text=itemMeta.icon,Font=Enum.Font.GothamBold,TextSize=14,Parent=card})
-    end
+    local itemImage=new("ImageLabel",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(0,5,0.5,-11),
+        BackgroundTransparency=1,Image=asset and ("rbxassetid://" .. tostring(asset)) or "",ScaleType=Enum.ScaleType.Fit,Parent=card})
+    task.spawn(function()
+        local path=HopperData.bagWikiImages[itemMeta.name]
+        if path then
+            pcall(function()
+                local assetFn=getcustomasset or getsynasset
+                if type(assetFn)~="function" or type(writefile)~="function" then return end
+                local file="bss_item_" .. itemMeta.name:gsub("[^%w]","") .. ".png"
+                if not (type(isfile)=="function" and isfile(file)) then
+                    local data=game:HttpGet("https://static.wikia.nocookie.net/bee-swarm-simulator/images/" .. path .. "/revision/latest")
+                    if data:sub(1,8)~="\137PNG\13\10\26\10" then return end
+                    writefile(file,data)
+                end
+                itemImage.Image=assetFn(file)
+            end)
+        elseif not asset then
+            pcall(function()
+                local eggs=require(game:GetService("ReplicatedStorage").EggTypes)
+                local meta=eggs.Get(itemMeta.name)
+                local icon=meta and (meta.Icon or meta.Image or meta.Texture)
+                if icon then itemImage.Image=tostring(icon):match("^%d+$") and ("rbxassetid://" .. icon) or tostring(icon) end
+            end)
+        end
+    end)
     new("TextLabel", {
         Size = UDim2.new(1, -54, 1, 0),
         Position = UDim2.new(0, 26, 0, 0),
