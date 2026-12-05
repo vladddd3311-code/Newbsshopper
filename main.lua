@@ -2126,10 +2126,10 @@ end
 
 function recordSproutPopped(rarity, fieldName)
     if HopperData.report then
-        local key=string.lower(tostring(rarity or "basic"))
+        local key=normalizeRarity(rarity)
         HopperData.report.sprouts[key]=(HopperData.report.sprouts[key] or 0)+1
     end
-    local r = string.lower(tostring(rarity or "basic"))
+    local r = normalizeRarity(rarity)
     HopperData.LOOT_REPORT_STATS.sprouts = (HopperData.LOOT_REPORT_STATS.sprouts or 0) + 1
     if not HopperData.LOOT_REPORT_STATS.sproutsByRarity then
         HopperData.LOOT_REPORT_STATS.sproutsByRarity = {}
@@ -9331,7 +9331,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.23",
+    Text = "v2.24",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -11304,16 +11304,11 @@ new("UIGridLayout", {
     Parent = sproutGrid,
 })
 
-local SPROUT_RARITY_META = {
-    { key = "supreme",   name = "Supreme",   color = Color3.fromRGB(255, 215, 0),   bg = Color3.fromRGB(45, 38, 15) },
-    { key = "legendary", name = "Legendary", color = Color3.fromRGB(240, 70, 210),  bg = Color3.fromRGB(42, 18, 40) },
-    { key = "epic",      name = "Epic",      color = Color3.fromRGB(165, 80, 245),  bg = Color3.fromRGB(32, 18, 45) },
-    { key = "moon",      name = "Moon",      color = Color3.fromRGB(100, 200, 255), bg = Color3.fromRGB(18, 30, 45) },
-    { key = "diamond",   name = "Diamond",   color = Color3.fromRGB(80, 225, 255),  bg = Color3.fromRGB(16, 32, 44) },
-    { key = "gold",      name = "Gold",      color = Color3.fromRGB(255, 200, 50),  bg = Color3.fromRGB(40, 32, 14) },
-    { key = "silver",    name = "Silver",    color = Color3.fromRGB(200, 210, 225), bg = Color3.fromRGB(28, 32, 38) },
-    { key = "basic",     name = "Basic",     color = Color3.fromRGB(160, 240, 140), bg = Color3.fromRGB(20, 35, 25) },
-}
+local SPROUT_RARITY_META = {}
+for _,entry in ipairs({{"basic","Basic"},{"rare","Rare"},{"epic","Epic"},{"legendary","Legendary"},{"supreme","Supreme"},{"moon","Moon"},{"gummy","Gummy"},{"festive","Festive"},{"mythic","Mythic"}}) do
+    SPROUT_RARITY_META[#SPROUT_RARITY_META+1]={key=entry[1],name=entry[2],color=C.accent,bg=C.card}
+end
+sproutGrid.Size=UDim2.new(1,0,0,132)
 
 local sproutCountLabels = {}
 for idx, rMeta in ipairs(SPROUT_RARITY_META) do
@@ -11326,9 +11321,11 @@ for idx, rMeta in ipairs(SPROUT_RARITY_META) do
     round(card, 6)
     stroke(card, rMeta.color, 0.8)
 
+    new("ImageLabel",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(0,6,0.5,-11),
+        BackgroundTransparency=1,Image="rbxassetid://2529092020",ScaleType=Enum.ScaleType.Fit,Parent=card})
     new("TextLabel", {
-        Size = UDim2.new(1, -40, 1, 0),
-        Position = UDim2.new(0, 8, 0, 0),
+        Size = UDim2.new(1, -66, 1, 0),
+        Position = UDim2.new(0, 32, 0, 0),
         BackgroundTransparency = 1,
         Text = rMeta.name,
         TextColor3 = rMeta.color,
@@ -11367,20 +11364,10 @@ new("UIGridLayout", {
     Parent = itemsGrid,
 })
 
-local TRACKED_BAG_ITEMS = {
-    { name = "Stinger",       icon = "🗡️", color = Color3.fromRGB(255, 90, 90) },
-    { name = "Star Jelly",    icon = "🌟", color = Color3.fromRGB(255, 220, 80) },
-    { name = "Moon Charm",    icon = "🌙", color = Color3.fromRGB(150, 200, 255) },
-    { name = "Enzymes",       icon = "🧪", color = Color3.fromRGB(240, 120, 60) },
-    { name = "Oil",           icon = "🛢️", color = Color3.fromRGB(230, 230, 100) },
-    { name = "Glue",          icon = "🧴", color = Color3.fromRGB(200, 240, 255) },
-    { name = "Glitter",       icon = "✨", color = Color3.fromRGB(255, 180, 240) },
-    { name = "Magic Bean",    icon = "🌱", color = Color3.fromRGB(100, 255, 130) },
-    { name = "Ticket",        icon = "🎟️", color = Color3.fromRGB(255, 120, 120) },
-    { name = "Mythic Egg",    icon = "🥚", color = Color3.fromRGB(180, 80, 255) },
-    { name = "Star Egg",      icon = "🥚", color = Color3.fromRGB(255, 230, 100) },
-    { name = "Gifted Egg",    icon = "🥚", color = Color3.fromRGB(100, 220, 255) },
-}
+local TRACKED_BAG_ITEMS = {}
+for _,name in ipairs({"Honey","Sunflower Seed","Strawberry","Blueberry","Pineapple","Bitterberry","Neonberry","Coconut","Gumdrops","Royal Jelly","Star Jelly","Moon Charm","Ticket","Magic Bean","Red Extract","Blue Extract","Oil","Enzymes","Glue","Glitter","Field Dice","Jelly Beans","Micro-Converter","Tropical Drink","Cloud Vial","Ant Pass","Silver Egg","Gold Egg","Diamond Egg","Mythic Egg","Star Egg","Gifted Silver Egg","Gifted Gold Egg","Gifted Diamond Egg","Gifted Mythic Egg","Star Treat","Stinger","Gingerbread Bear","Snowflake","Festive Bean","Festive Planter"}) do
+    TRACKED_BAG_ITEMS[#TRACKED_BAG_ITEMS+1]={name=name,icon="·",color=C.accent}
+end
 
 local bagItemLabels = {}
 for idx, itemMeta in ipairs(TRACKED_BAG_ITEMS) do
@@ -11397,6 +11384,7 @@ for idx, itemMeta in ipairs(TRACKED_BAG_ITEMS) do
     for _,entry in ipairs(HopperData.FAST_RARE_OPTIONS) do
         if entry[1]==itemMeta.name or (itemMeta.name=="Ticket" and entry[1]=="Tickets") then asset=tonumber(entry[2]);break end
     end
+    asset=asset or tonumber(HopperData.ATLAS_TREAT_ICONS[itemMeta.name])
     if asset then
         new("ImageLabel",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(0,5,0.5,-11),
             BackgroundTransparency=1,Image="rbxassetid://" .. tostring(asset),ScaleType=Enum.ScaleType.Fit,Parent=card})
@@ -11476,7 +11464,9 @@ updateLootedUI = function()
     end
     local totalHoney = math.max(0, curHoney - (HopperData.LOOT_REPORT_STATS.startHoney > 0 and HopperData.LOOT_REPORT_STATS.startHoney or curHoney))
     honeyValLbl.Text = "+" .. formatNumber(totalHoney)
-    sproutsValLbl.Text = tostring(HopperData.LOOT_REPORT_STATS.sprouts or 0)
+    local totalSprouts=0
+    for _,n in pairs(HopperData.report and HopperData.report.sprouts or {}) do totalSprouts+=n end
+    sproutsValLbl.Text=tostring(totalSprouts)
     viciousValLbl.Text = tostring(HopperData.LOOT_REPORT_STATS.vicious or 0)
 
     local uptimeMins = math.floor((os.clock() - HopperData.LOOT_REPORT_STATS.startTime) / 60)
@@ -11485,7 +11475,8 @@ updateLootedUI = function()
     uptimeValLbl.Text = (h > 0) and string.format("%dh %dm", h, m) or string.format("%dm", m)
 
     for rKey, lbl in pairs(sproutCountLabels) do
-        local count = (HopperData.LOOT_REPORT_STATS.sproutsByRarity and HopperData.LOOT_REPORT_STATS.sproutsByRarity[rKey]) or 0
+        local counts=HopperData.report and HopperData.report.sprouts or HopperData.LOOT_REPORT_STATS.sproutsByRarity or {}
+        local count=counts[rKey] or 0
         lbl.Text = tostring(count)
     end
 
