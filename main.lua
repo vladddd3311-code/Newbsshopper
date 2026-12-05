@@ -609,7 +609,7 @@ function loadSaved()
     if not ok or not content or content == "" then return envData end
     local ok2, data = pcall(function() return HttpService:JSONDecode(content) end)
     if not ok2 or type(data) ~= "table" then return envData end
-    applySavedData(data, "файл " .. SAVE_FILE)
+    applySavedData(data, "файл " .. HopperData.SAVE_FILE)
     return data
 end
 loadSaved()
@@ -9299,7 +9299,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.9",
+    Text = "v2.10",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
