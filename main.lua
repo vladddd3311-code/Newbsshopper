@@ -9065,19 +9065,19 @@ local old = PlayerGui:FindFirstChild("BssHopperGui")
 if old then old:Destroy() end
 
 C = {
-    bg = Color3.fromRGB(12, 17, 26),
-    panel = Color3.fromRGB(18, 25, 37),
-    sidebar = Color3.fromRGB(16, 19, 30),
-    card = Color3.fromRGB(24, 33, 48),
-    cardHover = Color3.fromRGB(33, 38, 57),
-    cardHi = Color3.fromRGB(29, 43, 64),
-    field = Color3.fromRGB(19, 22, 34),
-    border = Color3.fromRGB(48, 65, 87),
-    borderActive = Color3.fromRGB(114, 173, 255),
+    bg = Color3.fromRGB(16, 17, 23),
+    panel = Color3.fromRGB(19, 20, 27),
+    sidebar = Color3.fromRGB(12, 13, 18),
+    card = Color3.fromRGB(29, 31, 43),
+    cardHover = Color3.fromRGB(37, 39, 54),
+    cardHi = Color3.fromRGB(34, 36, 51),
+    field = Color3.fromRGB(23, 25, 35),
+    border = Color3.fromRGB(49, 51, 66),
+    borderActive = Color3.fromRGB(166, 159, 243),
     text = Color3.fromRGB(235, 238, 249),
-    dim = Color3.fromRGB(150, 160, 188),
-    accent = Color3.fromRGB(114, 173, 255),
-    accent2 = Color3.fromRGB(35, 67, 110),
+    dim = Color3.fromRGB(139, 143, 161),
+    accent = Color3.fromRGB(166, 159, 243),
+    accent2 = Color3.fromRGB(48, 46, 77),
     danger = Color3.fromRGB(239, 68, 68),     -- #ef4444 Red
     warn = Color3.fromRGB(245, 158, 11),      -- #f59e0b Amber
 }
@@ -9259,9 +9259,9 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 --  MAIN CLICK GUI WINDOW
 -- ══════════════════════════════════════════════════════════════════════
-local WIN_W, WIN_H = 820, 540
+local WIN_W, WIN_H = 680, 500
 local HEADER_H = 38
-local SIDEBAR_W = 164
+local SIDEBAR_W = 136
 
 local win = new("Frame", {
     Name = "MainWindow",
@@ -9274,10 +9274,10 @@ local win = new("Frame", {
     ClipsDescendants = true,
     Parent = gui,
 })
-round(win, 18)
+round(win, 12)
 stroke(win, C.border, 1.2)
 new("UIGradient", {
-    Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(24,27,43)),ColorSequenceKeypoint.new(1,C.bg)}),
+    Color=ColorSequence.new({ColorSequenceKeypoint.new(0,C.bg),ColorSequenceKeypoint.new(1,C.bg)}),
     Rotation=110, Parent=win,
 })
 
@@ -9331,7 +9331,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.24",
+    Text = "v2.25",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -9389,8 +9389,8 @@ local drawerFrame = nil
 local toggleDrawer = nil
 
 local quickBtn = new("TextButton", {
-    Size = UDim2.new(0, 78, 0, 26),
-    Position = UDim2.new(1, -158, 0.5, -13),
+    Size = UDim2.new(0, 30, 0, 26),
+    Position = UDim2.new(1, -110, 0.5, -13),
     BackgroundColor3 = C.card,
     Text = "⚙",
     Font = Enum.Font.GothamBold,
@@ -9409,7 +9409,8 @@ local discordBtn = new("TextButton", {
     Size = UDim2.new(0, 30, 0, 30),
     Position = UDim2.new(1, -72, 0.5, -15),
     BackgroundColor3 = C.card,
-    Text = "💬",
+    Text = "",
+    Visible = false,
     Font = Enum.Font.GothamBold,
     TextSize = 13,
     TextColor3 = Color3.fromRGB(88, 101, 242),
@@ -9494,7 +9495,7 @@ new("UIPadding", {
 new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 16),
     BackgroundTransparency = 1,
-    Text = "WORKSPACE",
+    Text = "NAVIGATION",
     TextColor3 = C.dim,
     Font = Enum.Font.GothamBold,
     TextSize = 9,
@@ -9507,7 +9508,7 @@ local tabButtons = {}
 local tabOrder = 1
 local function makeTab(icon, label, key)
     local b = new("TextButton", {
-        Size = UDim2.new(1, 0, 0, 36),
+        Size = UDim2.new(1, 0, 0, 30),
         BackgroundColor3 = C.sidebar,
         Text = "",
         BorderSizePixel = 0,
@@ -9517,7 +9518,7 @@ local function makeTab(icon, label, key)
         Parent = sidebar,
     })
     tabOrder = tabOrder + 1
-    round(b, 11)
+    round(b, 7)
 
     local bar = new("Frame", {
         Size = UDim2.new(0, 3, 1, -12),
@@ -9604,28 +9605,28 @@ end
 
 local function makeToggle(parent, label, desc, value, order, onChanged)
     local card = new("Frame", {
-        Size = UDim2.new(1, 0, 0, desc and 48 or 38),
+        Size = UDim2.new(1, 0, 0, 32),
         BackgroundColor3 = C.card,
         BorderSizePixel = 0,
         LayoutOrder = order,
         Parent = parent,
     })
-    round(card, 11)
+    round(card, 8)
     stroke(card, C.border, 1)
 
     new("TextLabel", {
-        Size = UDim2.new(1, -65, 0, desc and 18 or 36),
-        Position = UDim2.new(0, 12, 0, desc and 5 or 0),
+        Size = UDim2.new(1, -65, 0, 32),
+        Position = UDim2.new(0, 12, 0, 0),
         BackgroundTransparency = 1,
         Text = label,
         TextColor3 = C.text,
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
+        TextSize = 10,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
         Parent = card,
     })
-    if desc then
+    if false then
         new("TextLabel", {
             Size = UDim2.new(1, -65, 0, 15),
             Position = UDim2.new(0, 12, 0, 22),
@@ -9652,7 +9653,7 @@ local function makeToggle(parent, label, desc, value, order, onChanged)
     local switch = new("TextButton", {
         Size = UDim2.new(0, 34, 0, 18),
         Position = UDim2.new(1, -46, 0.5, -9),
-        BackgroundColor3 = state and C.accent or C.border,
+        BackgroundColor3 = state and Color3.fromRGB(62,194,119) or C.border,
         Text = "",
         AutoButtonColor = false,
         BorderSizePixel = 0,
@@ -9673,7 +9674,7 @@ local function makeToggle(parent, label, desc, value, order, onChanged)
     local function updateSwitch(s)
         state = s
         shade(state and C.cardHi or C.card)
-        local targetColor = state and C.accent or C.border
+        local targetColor = state and Color3.fromRGB(62,194,119) or C.border
         local targetPos = state and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6)
         local tw = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         TweenService:Create(switch, tw, { BackgroundColor3 = targetColor }):Play()
@@ -9820,7 +9821,7 @@ round(checkedServersLabel,10)
 -- 1. Mode Cards
 section(PAGE_HOME, "Select Mode", 1)
 local modeRow = new("Frame", {
-    Size = UDim2.new(1, 0, 0, 78),
+    Size = UDim2.new(1, 0, 0, 44),
     BackgroundTransparency = 1,
     LayoutOrder = 2,
     Parent = PAGE_HOME,
@@ -9865,7 +9866,7 @@ for _, key in ipairs({ "searcher", "looter", "solo" }) do
         Text = m.name,
         TextColor3 = C.text,
         Font = Enum.Font.GothamBold,
-        TextSize = 13,
+        TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
         Parent = b,
     })
@@ -9873,7 +9874,7 @@ for _, key in ipairs({ "searcher", "looter", "solo" }) do
         Size = UDim2.new(1, -24, 0, 32),
         Position = UDim2.new(0, 12, 0, 36),
         BackgroundTransparency = 1,
-        Text = m.desc,
+        Text = "",
         TextWrapped = true,
         TextColor3 = C.dim,
         Font = Enum.Font.Gotham,
@@ -11382,7 +11383,7 @@ local itemsGrid = new("Frame", {
     Parent = PAGE_LOOTED,
 })
 new("UIGridLayout", {
-    CellSize = UDim2.new(0.25, -6, 0, 34),
+    CellSize = UDim2.new(1/3, -6, 0, 34),
     CellPadding = UDim2.new(0, 8, 0, 6),
     SortOrder = Enum.SortOrder.LayoutOrder,
     Parent = itemsGrid,
