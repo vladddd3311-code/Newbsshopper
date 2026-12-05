@@ -4718,7 +4718,7 @@ function checkAndBypassError()
         if nativeCode==256 and CONFIG.SWAP_ON_ERROR_256 then
             swapAfterError256(nativeMessage); return
         end
-        if CONFIG.CLOSE_ON_DISCONNECT and nativeCode and nativeCode>=256 and nativeCode<512 then
+        if CONFIG.CLOSE_ON_DISCONNECT and nativeCode and ((nativeCode>=256 and nativeCode<512) or nativeCode==1025) then
             closeDisconnectedClient(nativeCode,nativeMessage); return
         end
     end
@@ -4747,7 +4747,7 @@ function checkAndBypassError()
     local code = tonumber(string.match(fullText,"[Cc]ode:%s*(%d+)"))
     if not code then pcall(function() code=game:GetService("GuiService"):GetErrorCode().Value end) end
     if code==256 and CONFIG.SWAP_ON_ERROR_256 then swapAfterError256(fullText); return end
-    if CONFIG.CLOSE_ON_DISCONNECT and ((code and code>=256 and code<512) or string.find(fullText,"Disconnected",1,true)) then
+    if CONFIG.CLOSE_ON_DISCONNECT and ((code and ((code>=256 and code<512) or code==1025)) or string.find(fullText,"Disconnected",1,true)) then
         closeDisconnectedClient(code,fullText); return
     end
     -- Retry connection failures; leave bans, kicks and access denials to the user.
@@ -4815,7 +4815,7 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
     pcall(function() game:GetService("RunService"):Set3dRenderingEnabled(true) end)
 
     local code = tonumber(string.match(tostring(msg or ""),"[Cc]ode:%s*(%d+)"))
-    if CONFIG.CLOSE_ON_DISCONNECT and code==279 then
+    if CONFIG.CLOSE_ON_DISCONNECT and (code==279 or code==1025) then
         closeDisconnectedClient(code,msg); return
     end
     log("TP", "TeleportInitFailed: " .. tostring(result) .. " (" .. tostring(msg) .. ")")
@@ -9297,7 +9297,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.11",
+    Text = "v2.12",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,

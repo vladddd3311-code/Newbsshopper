@@ -1,4 +1,4 @@
-"""Close the owner of a Roblox log on new, explicit errors 256/279.
+"""Close the owner of a Roblox log on new, explicit errors 256/279/1025.
 
 No injection required. AutoRejoin remains responsible for launching accounts.
 """
@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import time
 
-ERROR = re.compile(r"\b(?:disconnect\s+code|error\s*code|errorCode)\s*[\"']?\s*[:=]\s*[\"']?\s*(256|279)\b", re.I)
+ERROR = re.compile(r"\b(?:disconnect\s+code|error\s*code|errorCode)\s*[\"']?\s*[:=]\s*[\"']?\s*(256|279|1025)\b", re.I)
 
 
 def error_code(line):
@@ -103,7 +103,7 @@ def run(dry_run=False):
     offsets = {p: p.stat().st_size for p in root.glob('*Player*.log')}
     fragments, pending = {}, {}
     events = Path(__file__).with_name('watchdog_events.log')
-    print('Roblox watchdog: 256/279 only; dry-run=' + str(dry_run), flush=True)
+    print('Roblox watchdog: 256/279/1025; dry-run=' + str(dry_run), flush=True)
     try:
         while True:
             paths = sorted(root.glob('*Player*.log'), key=lambda p: p.stat().st_mtime, reverse=True)[:64]
