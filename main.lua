@@ -11356,6 +11356,17 @@ for idx, rMeta in ipairs(SPROUT_RARITY_META) do
         legendary=Color3.fromRGB(83,221,235),supreme=Color3.fromRGB(48,232,157),moon=Color3.fromRGB(205,231,255),
         gummy=Color3.fromRGB(193,119,239),festive=Color3.fromRGB(240,85,89)}
     local tint=colors[rMeta.key] or C.accent
+    if rMeta.key=="moon" then
+        for _,layer in ipairs({{28,0.95},{21,0.91},{14,0.85}}) do
+            local halo=new("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromOffset(12,13),
+                Size=UDim2.fromOffset(layer[1],layer[1]),BackgroundColor3=Color3.fromRGB(174,220,255),
+                BackgroundTransparency=layer[2],BorderSizePixel=0,Parent=sproutIcon})
+            round(halo,layer[1])
+            TweenService:Create(halo,TweenInfo.new(2.2,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),
+                {BackgroundTransparency=math.max(0.7,layer[2]-0.08)}):Play()
+        end
+        tint=Color3.fromRGB(236,249,255)
+    end
     local stem=new("Frame",{Size=UDim2.fromOffset(3,17),Position=UDim2.fromOffset(11,9),BorderSizePixel=0,BackgroundColor3=tint,Parent=sproutIcon})
     round(stem,2)
     for _,leaf in ipairs({{3,5,-35},{12,2,35}}) do
