@@ -1,4 +1,11 @@
 local HopperData = {} -- Private storage keeps the chunk below the 200-local limit.
+function HopperData.setRendering(enabled)
+    enabled=enabled==true
+    if HopperData.lastRendering==enabled then return end
+    game:GetService("RunService"):Set3dRenderingEnabled(enabled)
+    HopperData.lastRendering=enabled
+end
+
 --[[
 ═══════════════════════════════════════════════════════════════════════
   🐍 BSS HOPPER v1.3.89 Standby Solo Farm for Looter
@@ -866,10 +873,10 @@ function applySuperOptimization(enabled)
             end
             pcall(function() settings().Network.IncomingReplicationLag = 0 end)
             if type(setfpscap) == "function" then
-                pcall(setfpscap, 999)
+                pcall(setfpscap, math.clamp(tonumber(CONFIG.TARGET_FPS) or 30,15,60))
             end
             pcall(function() collectgarbage("collect") end)
-            log("Оптимизация", "⚡ Ультра-оптимизация включена: тени, частицы и тяжелые эффекты отключены, FPS разблокирован!")
+            log("Оптимизация", "⚡ Ультра-оптимизация включена: тени, частицы и тяжелые эффекты отключены, FPS ограничен для снижения нагрузки!")
         else
             Lighting.GlobalShadows = true
             if Terrain then
@@ -1118,7 +1125,7 @@ function applyPotatoMode(enabled)
     pcall(function()
         local rs = game:GetService("RunService")
         if not enabled then
-            rs:Set3dRenderingEnabled(true)
+            HopperData.setRendering(true)
         end
     end)
 
@@ -4185,7 +4192,7 @@ do
                         if saveNow then saveNow() end
                     end
                     if CONFIG.MODE=="searcher" then
-                        game:GetService("RunService"):Set3dRenderingEnabled(not decoded.searcherDisable3d)
+                        HopperData.setRendering(not decoded.searcherDisable3d)
                     end
                 end
             end
@@ -4530,7 +4537,7 @@ function hopTo(jobId, placeId, isTaskHop)
 
     -- ГАРАНТИЯ 3D РЕНДЕРА ПЕРЕД ТЕЛЕПОРТОМ (Предотвращает краш DirectX / D3D11 device loss)
     pcall(function()
-        game:GetService("RunService"):Set3dRenderingEnabled(true)
+        HopperData.setRendering(true)
     end)
     task.wait(0.12)
 
@@ -4885,7 +4892,7 @@ safeConnect(TeleportService, "TeleportInitFailed", function(plr, result, msg)
     ServerSync.presence(true)
 
     isTeleportInProgress = false
-    pcall(function() game:GetService("RunService"):Set3dRenderingEnabled(true) end)
+    pcall(function() HopperData.setRendering(true) end)
 
     local code = tonumber(string.match(tostring(msg or ""),"[Cc]ode:%s*(%d+)"))
     if CONFIG.CLOSE_ON_DISCONNECT and (code==279 or code==1025) then
@@ -7762,7 +7769,7 @@ function Searcher:Start()
     self:Stop()
     if CONFIG.AUTO_POTATO_ON_SEARCHER then applyPotatoMode(true) end
     if CONFIG.SEARCHER_DISABLE_3D~=nil then
-        pcall(function() RunService:Set3dRenderingEnabled(not CONFIG.SEARCHER_DISABLE_3D) end)
+        pcall(function() HopperData.setRendering(not CONFIG.SEARCHER_DISABLE_3D) end)
     end
     local s = self.stats
     s.serversChecked, s.reportsSent = 0, 0
@@ -11961,7 +11968,7 @@ task.spawn(function()
         end
         if Hopper.currentKey=="searcher" and CONFIG.SEARCHER_DISABLE_3D~=nil and not isTeleportInProgress then
             local ok,err=pcall(function()
-                RunService:Set3dRenderingEnabled(not CONFIG.SEARCHER_DISABLE_3D)
+                HopperData.setRendering(not CONFIG.SEARCHER_DISABLE_3D)
             end)
             if not ok and not warned then
                 warned=true
