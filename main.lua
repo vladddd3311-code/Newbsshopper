@@ -9290,8 +9290,8 @@ local head = new("Frame", {
 })
 round(head, 12)
 new("Frame", {
-    Size = UDim2.new(1, 0, 0, 1),
-    Position = UDim2.new(0, 0, 1, -1),
+    Size = UDim2.new(1, -36, 0, 1),
+    Position = UDim2.new(0, 18, 1, -2),
     BackgroundColor3 = C.border,
     BorderSizePixel = 0,
     Parent = head,
@@ -11114,7 +11114,7 @@ local drawerCloseBtn = new("TextButton", {
     Size = UDim2.new(0, 26, 0, 26),
     Position = UDim2.new(1, -34, 0.5, -13),
     BackgroundColor3 = C.card,
-    Text = "✕",
+    Text = "",
     TextColor3 = C.dim,
     Font = Enum.Font.GothamBold,
     TextSize = 12,
@@ -11123,6 +11123,10 @@ local drawerCloseBtn = new("TextButton", {
     Parent = drawerHead,
 })
 round(drawerCloseBtn, 6)
+for _,angle in ipairs({45,-45}) do
+    new("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+        Size=UDim2.fromOffset(12,2),Rotation=angle,BackgroundColor3=C.text,BorderSizePixel=0,Parent=drawerCloseBtn})
+end
 drawerCloseBtn.MouseButton1Click:Connect(function()
     if toggleDrawer then toggleDrawer(false) end
 end)
