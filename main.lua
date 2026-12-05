@@ -11308,11 +11308,16 @@ new("UIGridLayout", {
     Parent = sproutGrid,
 })
 
+HopperData.sproutImages={
+ basic="5/58/Seedling.png",rare="f/f3/Rare_Seedling.png",epic="2/21/Epic_Seedling.png",
+ legendary="f/fd/Legendary_Seedling.png",supreme="a/ae/Myth.png",moon="b/bd/Moonsprout.png",
+ gummy="3/34/TGum_%281%29.png",festive="2/2a/RobloxScreenShot20191225_175630715.png",
+}
 local SPROUT_RARITY_META = {}
-for _,entry in ipairs({{"basic","Basic"},{"rare","Rare"},{"epic","Epic"},{"legendary","Legendary"},{"supreme","Supreme"},{"moon","Moon"},{"gummy","Gummy"},{"festive","Festive"},{"mythic","Mythic"}}) do
+for _,entry in ipairs({{"basic","Basic"},{"rare","Rare"},{"epic","Epic"},{"legendary","Legendary"},{"supreme","Supreme"},{"moon","Moon"},{"gummy","Gummy"},{"festive","Festive"}}) do
     SPROUT_RARITY_META[#SPROUT_RARITY_META+1]={key=entry[1],name=entry[2],color=C.accent,bg=C.card}
 end
-sproutGrid.Size=UDim2.new(1,0,0,132)
+sproutGrid.Size=UDim2.new(1,0,0,88)
 
 local sproutCountLabels = {}
 for idx, rMeta in ipairs(SPROUT_RARITY_META) do
@@ -11325,8 +11330,23 @@ for idx, rMeta in ipairs(SPROUT_RARITY_META) do
     round(card, 6)
     stroke(card, rMeta.color, 0.8)
 
-    new("ImageLabel",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(0,6,0.5,-11),
-        BackgroundTransparency=1,Image="rbxassetid://2529092020",ScaleType=Enum.ScaleType.Fit,Parent=card})
+    local sproutImage=new("ImageLabel",{Size=UDim2.fromOffset(26,30),Position=UDim2.new(0,4,0.5,-15),
+        BackgroundTransparency=1,Image="",ScaleType=Enum.ScaleType.Fit,Parent=card})
+    task.spawn(function()
+        local assetFn=getcustomasset or getsynasset
+        if type(assetFn)~="function" or type(writefile)~="function" then return end
+        pcall(function()
+            local file="bss_sprout_" .. rMeta.key .. ".png"
+            if not (type(isfile)=="function" and isfile(file)) then
+                local url="https://static.wikia.nocookie.net/bee-swarm-simulator/images/" .. HopperData.sproutImages[rMeta.key] .. "/revision/latest?path-prefix=ru"
+                local data=game:HttpGet(url)
+                if data:sub(1,8)~="\137PNG\13\10\26\10" then return end
+                writefile(file,data)
+            end
+            sproutImage.Image=assetFn(file)
+        end)
+    end)
+
     new("TextLabel", {
         Size = UDim2.new(1, -66, 1, 0),
         Position = UDim2.new(0, 32, 0, 0),
