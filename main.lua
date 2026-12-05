@@ -1950,9 +1950,9 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 function sendDiscordWebhook(title, description, colorHex)
     local url = CONFIG.DISCORD_WEBHOOK_URL
-    if not url or url == "" then return false end
+    if not url or url == "" then return false, "Enter a Discord webhook URL" end
     local req = (syn and syn.request) or (http and http.request) or http_request or request
-    if type(req) ~= "function" then return false end
+    if type(req) ~= "function" then return false, "Executor HTTP request unavailable" end
     local ok, response = pcall(req, {
         Url=url, Method="POST", Timeout=10,
         Headers={["Content-Type"]="application/json"},
@@ -1962,8 +1962,16 @@ function sendDiscordWebhook(title, description, colorHex)
             footer={text="BSS Hopper · " .. player.Name},
         }}}),
     })
-    local status = ok and tonumber(response.StatusCode or response.status_code)
-    return status and status>=200 and status<300 or false
+    if not ok then return false, "HTTP transport failed" end
+    if type(response)~="table" then return false, "Executor returned no HTTP response" end
+    local status=tonumber(response.StatusCode or response.status_code or response.Status)
+    if status and status>=200 and status<300 then return true end
+    local detail=""
+    pcall(function()
+        local body=HttpService:JSONDecode(response.Body or response.body or "{}")
+        if body.message then detail=" · " .. tostring(body.message) end
+    end)
+    return false, "HTTP " .. tostring(status or "unknown") .. detail
 end
 
 function sendTelegramMessage(text)
@@ -7169,9 +7177,29 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
             end
 
             local rootPos = root.Position
-            -- Proximity does not confirm pickup. Keep approaching until the token disappears.
-            if activeTokenObj and not activeTokenObj.Parent then
-                activeTokenObj = nil
+            -- Мгновенно исключаем только что взятый токен, не дожидаясь пока BSS его удалит
+            if activeTokenObj then
+                if not activeTokenObj.Parent or collectedTokens[activeTokenObj] then
+                    activeTokenObj = nil
+                else
+                    local p = worldPos(activeTokenObj)
+                    if p then
+                        local dx = p.X - rootPos.X
+                        local dz = p.Z - rootPos.Z
+                        if (dx * dx + dz * dz) <= 18.0 then
+                            collectedTokens[activeTokenObj] = true
+                            pcall(function()
+                                local tName = resolveTokenName(activeTokenObj)
+                                if tName and tName ~= "token" and recordLootItem then
+                                    recordLootItem(tName, 1)
+                                end
+                            end)
+                            activeTokenObj = nil
+                        end
+                    else
+                        activeTokenObj = nil
+                    end
+                end
             end
 
             -- Поиск токенов внутри и вокруг поля
@@ -7190,7 +7218,15 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
                     if CONFIG.FAST_RARE_TWEEN and distSq > 6.25 and distSq < bestRareDist and isFastRare(tobj) then
                         bestRare, bestRareDist = token, distSq
                     end
-                    do
+                    if distSq <= 6.25 then
+                        collectedTokens[tobj] = true
+                        pcall(function()
+                            local tName = resolveTokenName(tobj)
+                            if tName and tName ~= "token" and recordLootItem then
+                                recordLootItem(tName, 1)
+                            end
+                        end)
+                    else
                         local isLink = (token.priority == 0) or (token.isLink == true)
                         local p = isLink and 0 or token.priority
                         if p < 999 then
@@ -7306,7 +7342,7 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
             end
 
             -- Ограничение цели СТРОГО в границы поля (персонаж доходит до 99% поля!)
-            if anchorZone and patrolTarget and not activeTokenObj then
+            if anchorZone and patrolTarget then
                 local lp = anchorZone.CFrame:PointToObjectSpace(patrolTarget)
                 local safeX = math.clamp(lp.X, -limitX, limitX)
                 local safeZ = math.clamp(lp.Z, -limitZ, limitZ)
@@ -7322,13 +7358,8 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
                 local dist = flatDelta.Magnitude
 
                 local currentSpd = getCalculatedWalkSpeed(isP1 or isBurstLootActive)
-                if activeTokenObj then humanoid.Jump = false end
-                if activeTokenObj or dist > 1.2 then
-                    local moveDir = dist > 0.05 and flatDelta.Unit or Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
-                    if activeTokenObj then
-                        -- Run through the token center instead of stopping at its pickup radius.
-                        flatTarget = flatTarget + moveDir * math.max(2, root.Size.X)
-                    end
+                if dist > 1.2 then
+                    local moveDir = flatDelta.Unit
                     humanoid.AutoRotate = true
                     humanoid:Move(moveDir, false)
                     humanoid:MoveTo(flatTarget)
@@ -7343,14 +7374,15 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
                     end
                 end
 
-                -- Retry the approach without jumping away from ground tokens.
+                -- Защита от застревания в преградах (прыжок при остановке):
                 local now = os.clock()
                 if not lastRecordedPos then lastRecordedPos = currentPos end
                 if (currentPos - lastRecordedPos).Magnitude < 0.6 then
                     if not stuckStartTime then stuckStartTime = now end
                     if (now - stuckStartTime > 0.6) then
+                        pcall(function() humanoid.Jump = true end)
                         pcall(disableSprinklerCollision)
-                        if not activeTokenObj then patrolTarget = nil end
+                        patrolTarget = nil
                         stuckStartTime = nil
                         lastRecordedPos = currentPos
                     end
@@ -7701,6 +7733,9 @@ end
 function Searcher:Start()
     self:Stop()
     if CONFIG.AUTO_POTATO_ON_SEARCHER then applyPotatoMode(true) end
+    if CONFIG.SEARCHER_DISABLE_3D~=nil then
+        pcall(function() RunService:Set3dRenderingEnabled(not CONFIG.SEARCHER_DISABLE_3D) end)
+    end
     local s = self.stats
     s.serversChecked, s.reportsSent = 0, 0
     s.viciousFound = 0
@@ -9267,7 +9302,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.17",
+    Text = "v2.18",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10336,8 +10371,20 @@ local fTgChat = makeField(PAGE_SETTINGS, "Telegram Chat ID", CONFIG.TELEGRAM_CHA
     CONFIG.TELEGRAM_CHAT_ID = v; saveNow()
 end)
 
-makeBtn(PAGE_SETTINGS, "Send Test Webhook Notification", "📡", C.card, 5, function()
-    notifyAllWebhooks("Test Notification", "BSS Hopper Webhook is working correctly!", "00f5a0")
+local webhookTestStatus=new("TextLabel", {
+    Size=UDim2.new(1,0,0,32), BackgroundTransparency=1, Text="",
+    TextColor3=C.dim, Font=Enum.Font.GothamBold, TextSize=11,
+    TextWrapped=true, LayoutOrder=5, Parent=PAGE_SETTINGS,
+})
+makeBtn(PAGE_SETTINGS, "Send Test Webhook Notification", "", C.card, 5, function()
+    CONFIG.DISCORD_WEBHOOK_URL=tostring(fDisc.Text):match("^%s*(.-)%s*$")
+    saveNow()
+    webhookTestStatus.Text="Sending…"
+    task.spawn(function()
+        local ok, reason=sendDiscordWebhook("Test notification", "BSS Hopper · " .. player.Name, "72adff")
+        webhookTestStatus.Text=ok and "Test message delivered" or ("Failed: " .. tostring(reason))
+        webhookTestStatus.TextColor3=ok and C.accent or C.danger
+    end)
 end)
 
 makeToggle(PAGE_SETTINGS, "Periodic Loot Reports", "Send inventory gains and completed targets at the selected interval", CONFIG.PERIODIC_REPORT_ENABLED ~= false, 6, function(v)
