@@ -1949,34 +1949,21 @@ end
 --  ВЕБХУКИ DISCORD & TELEGRAM
 -- ══════════════════════════════════════════════════════════════════════
 function sendDiscordWebhook(title, description, colorHex)
-    if true then return end -- Local-only mode: Discord disabled.
     local url = CONFIG.DISCORD_WEBHOOK_URL
-    if not url or url == "" then return end
-    local color = tonumber(colorHex or "00f5a0", 16) or 3447003
-    local body = {
-        embeds = {
-            {
-                title = "🐝 " .. tostring(title),
-                description = tostring(description),
-                color = color,
-                footer = { text = "BSS Hopper • " .. os.date("%X") },
-                timestamp = DateTime.now():ToIsoDate(),
-            }
-        }
-    }
-    task.spawn(function()
-        local raw = HttpService:JSONEncode(body)
-        local req = (syn and syn.request) or (http and http.request) or http_request or request
-        if req then
-            pcall(function()
-                req({
-                    Url = url, Method = "POST",
-                    Headers = { ["Content-Type"] = "application/json" },
-                    Body = raw
-                })
-            end)
-        end
-    end)
+    if not url or url == "" then return false end
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    if type(req) ~= "function" then return false end
+    local ok, response = pcall(req, {
+        Url=url, Method="POST", Timeout=10,
+        Headers={["Content-Type"]="application/json"},
+        Body=HttpService:JSONEncode({embeds={{
+            title=tostring(title), description=tostring(description),
+            color=tonumber(colorHex or "72adff",16),
+            footer={text="BSS Hopper · " .. player.Name},
+        }}}),
+    })
+    local status = ok and tonumber(response.StatusCode or response.status_code)
+    return status and status>=200 and status<300 or false
 end
 
 function sendTelegramMessage(text)
@@ -2091,6 +2078,10 @@ function addLootHistory(text, item, rarity)
 end
 
 function recordSproutPopped(rarity, fieldName)
+    if HopperData.report then
+        local key=string.lower(tostring(rarity or "basic"))
+        HopperData.report.sprouts[key]=(HopperData.report.sprouts[key] or 0)+1
+    end
     local r = string.lower(tostring(rarity or "basic"))
     HopperData.LOOT_REPORT_STATS.sprouts = (HopperData.LOOT_REPORT_STATS.sprouts or 0) + 1
     if not HopperData.LOOT_REPORT_STATS.sproutsByRarity then
@@ -2102,6 +2093,10 @@ function recordSproutPopped(rarity, fieldName)
 end
 
 function recordViciousDefeated(kind, fieldName)
+    if HopperData.report then
+        local key=string.lower(tostring(kind or "wild"))
+        HopperData.report.vicious[key]=(HopperData.report.vicious[key] or 0)+1
+    end
     local k = string.lower(tostring(kind or "wild"))
     HopperData.LOOT_REPORT_STATS.vicious = (HopperData.LOOT_REPORT_STATS.vicious or 0) + 1
     if not HopperData.LOOT_REPORT_STATS.viciousByKind then
@@ -2316,71 +2311,94 @@ function pollTelegramUpdates()
     end
 end
 
-function sendPeriodicLootReport()
-    if CONFIG.PERIODIC_REPORT_ENABLED == false then return end
-    local hasDiscord = CONFIG.DISCORD_WEBHOOK_URL and CONFIG.DISCORD_WEBHOOK_URL ~= ""
-    local hasTg = CONFIG.TELEGRAM_BOT_TOKEN and CONFIG.TELEGRAM_BOT_TOKEN ~= "" and CONFIG.TELEGRAM_CHAT_ID and CONFIG.TELEGRAM_CHAT_ID ~= ""
-    if not hasDiscord and not hasTg then return end
-
-    local curHoney = getPlayerHoney()
-    if HopperData.LOOT_REPORT_STATS.startHoney == 0 and curHoney > 0 then
-        HopperData.LOOT_REPORT_STATS.startHoney = curHoney
-        HopperData.LOOT_REPORT_STATS.lastHoney = curHoney
+HopperData.report = {inventory=nil, honey=nil, lastReport=os.time(), gained={}, sent={}, sprouts={}, vicious={}}
+HopperData.reportFile = "bss_report_" .. tostring(player.UserId) .. ".json"
+pcall(function()
+    if HAS_FS and isfile(HopperData.reportFile) then
+        local saved=HttpService:JSONDecode(readfile(HopperData.reportFile))
+        for key,value in pairs(saved) do HopperData.report[key]=value end
     end
-    local periodHoney = math.max(0, curHoney - HopperData.LOOT_REPORT_STATS.lastHoney)
-    local totalHoney = math.max(0, curHoney - HopperData.LOOT_REPORT_STATS.startHoney)
-    HopperData.LOOT_REPORT_STATS.lastHoney = curHoney
-
-    local intervalMins = math.max(1, tonumber(CONFIG.PERIODIC_REPORT_INTERVAL) or 15)
-    local elapsedMins = math.floor((os.clock() - HopperData.LOOT_REPORT_STATS.startTime) / 60)
-
-    local itemLines = {}
-    for name, cnt in pairs(HopperData.LOOT_REPORT_STATS.periodItems) do
-        if cnt > 0 then
-            table.insert(itemLines, string.format("• %s: +%d", name, cnt))
+end)
+function sampleReportInventory()
+    local ok, stats=pcall(function()
+        return require(game:GetService("ReplicatedStorage").ClientStatCache).Get()
+    end)
+    if not ok or type(stats)~="table" or type(stats.Eggs)~="table" then return end
+    local report=HopperData.report
+    local current={}
+    for name,value in pairs(stats.Eggs) do
+        if type(value)=="number" then current[name]=value end
+    end
+    if report.inventory then
+        for name,value in pairs(current) do
+            local delta=value-(report.inventory[name] or 0)
+            if delta>0 then report.gained[name]=(report.gained[name] or 0)+delta end
         end
     end
-    table.sort(itemLines)
-    local itemsText = (#itemLines > 0) and table.concat(itemLines, "\n") or "• За этот период редких предметов не выпадало"
-    HopperData.LOOT_REPORT_STATS.periodItems = {}
-
-    local desc = string.format(
-        "📊 **Отчет о фарме за последние %d мин** (Всего в игре: %d мин)\n\n" ..
-        "🍯 **Мёд:** +%s (Всего за сессию: +%s)\n" ..
-        "🌱 **Ростки:** %d | 🐝 **Vicious:** %d | 🌪️ **Windy:** %d\n" ..
-        "☄️ **Метеориты:** %d | 🪴 **Плантаторы:** %d\n\n" ..
-        "💎 **Добытые ресурсы за период:**\n%s",
-        intervalMins, elapsedMins,
-        formatNumber(periodHoney), formatNumber(totalHoney),
-        HopperData.LOOT_REPORT_STATS.sprouts or 0, HopperData.LOOT_REPORT_STATS.vicious or 0, HopperData.LOOT_REPORT_STATS.windy or 0,
-        HopperData.LOOT_REPORT_STATS.meteors or 0, HopperData.LOOT_REPORT_STATS.planters or 0,
-        itemsText
-    )
-
-    sendDiscordWebhook("Периодический отчет о ресурсах", desc, "00f5a0")
-    sendTelegramMessage("*Периодический отчет о ресурсах*\n" .. desc)
-    log("Отчет", string.format("Отправлен периодический отчет о луте за последние %d мин!", intervalMins))
+    report.inventory=current
+    local honey=getPlayerHoney()
+    if report.honey and honey>report.honey then
+        report.gained.Honey=(report.gained.Honey or 0)+honey-report.honey
+    end
+    report.honey=honey
+end
+function persistReport()
+    if HAS_FS then pcall(function()
+        writefile(HopperData.reportFile,HttpService:JSONEncode(HopperData.report))
+    end) end
+end
+function sendPeriodicLootReport()
+    sampleReportInventory()
+    local report=HopperData.report
+    local snapshot={gained=table.clone(report.gained),sprouts=table.clone(report.sprouts),vicious=table.clone(report.vicious)}
+    local lines={player.Name .. " · " .. tostring(math.floor((os.time()-report.lastReport)/60)) .. " min"}
+    for _,group in ipairs({{"Sprouts",snapshot.sprouts,report.sentSprouts or {}},{"Vicious",snapshot.vicious,report.sentVicious or {}},{"Resources",snapshot.gained,report.sent}}) do
+        table.insert(lines,"\n" .. group[1])
+        local entries={}
+        for name,total in pairs(group[2]) do
+            local delta=total-(group[3][name] or 0)
+            if delta>0 then entries[#entries+1]=name .. " +" .. tostring(delta) end
+        end
+        table.sort(entries)
+        table.insert(lines,#entries>0 and table.concat(entries,"\n") or "0")
+    end
+    -- Split on line boundaries to respect Discord embed limits.
+    local pages={}; local page=""
+    for line in (table.concat(lines,"\n") .. "\n"):gmatch("(.-)\n") do
+        if #page+#line>3500 then pages[#pages+1]=page; page="" end
+        page=page .. line .. "\n"
+    end
+    if page~="" then pages[#pages+1]=page end
+    for index,description in ipairs(pages) do
+        if not sendDiscordWebhook("Farm report " .. index .. "/" .. #pages,description,"72adff") then
+            log("Report","Webhook failed; totals retained for retry")
+            return false
+        end
+    end
+    report.sent=snapshot.gained
+    report.sentSprouts=snapshot.sprouts
+    report.sentVicious=snapshot.vicious
+    report.lastReport=os.time()
+    persistReport()
+    return true
 end
 
 task.spawn(function()
-    while true do
-        if not alive() then return end
-        local intervalMins = math.max(1, tonumber(CONFIG.PERIODIC_REPORT_INTERVAL) or 15)
-        local now = os.clock()
-        if CONFIG.PERIODIC_REPORT_ENABLED ~= false and (now - HopperData.LOOT_REPORT_STATS.lastReportTime >= intervalMins * 60) then
-            HopperData.LOOT_REPORT_STATS.lastReportTime = now
+    local retryAt=0
+    while alive() do
+        pcall(sampleReportInventory)
+        persistReport()
+        local interval=math.max(1,tonumber(CONFIG.PERIODIC_REPORT_INTERVAL) or 15)*60
+        if CONFIG.PERIODIC_REPORT_ENABLED~=false and CONFIG.DISCORD_WEBHOOK_URL~=""
+            and os.time()-HopperData.report.lastReport>=interval and os.clock()>=retryAt then
+            retryAt=os.clock()+30
             pcall(sendPeriodicLootReport)
         end
-        if CONFIG.TELEGRAM_BOT_POLLING ~= false and CONFIG.TELEGRAM_BOT_TOKEN ~= "" and CONFIG.TELEGRAM_CHAT_ID ~= "" then
-            pcall(pollTelegramUpdates)
-        end
-        task.wait(3)
+        task.wait(1)
     end
 end)
 
--- ══════════════════════════════════════════════════════════════════════
---  АВТО-БУСТЫ ИЗ ИНВЕНТАРЯ ДЛЯ EPIC+ ГРИБОВ
--- ══════════════════════════════════════════════════════════════════════
+
 HopperData.BOOST_ITEM_NAMES = {
     "Glitter", "Red Extract", "Blue Extract", "Oil",
     "Enzymes", "Glue", "Tropical Drink", "Purple Potion", "Super Smoothie"
@@ -9246,7 +9264,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.15",
+    Text = "v2.16",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10319,7 +10337,7 @@ makeBtn(PAGE_SETTINGS, "Send Test Webhook Notification", "📡", C.card, 5, func
     notifyAllWebhooks("Test Notification", "BSS Hopper Webhook is working correctly!", "00f5a0")
 end)
 
-makeToggle(PAGE_SETTINGS, "Periodic Loot Reports", "Send hourly resource summary reports", CONFIG.PERIODIC_REPORT_ENABLED ~= false, 6, function(v)
+makeToggle(PAGE_SETTINGS, "Periodic Loot Reports", "Send inventory gains and completed targets at the selected interval", CONFIG.PERIODIC_REPORT_ENABLED ~= false, 6, function(v)
     CONFIG.PERIODIC_REPORT_ENABLED = v; saveNow()
 end)
 local fRepInterval = makeField(PAGE_SETTINGS, "Report Interval (minutes)", CONFIG.PERIODIC_REPORT_INTERVAL or 15, "15", 7, function(val)
