@@ -2144,7 +2144,7 @@ function isTaskVisited(jobId)
     local norm = normalizeJobId(jobId)
     if norm == "" or norm == normalizeJobId(game.JobId) then return true end
     if failedServers and failedServers[jobId] and (os.clock() - failedServers[jobId] < 30) then return true end
-    if localVisitedTasks[norm] and (os.clock() - localVisitedTasks[norm] < 300) then return true end
+    if localVisitedTasks[norm] or (wasPersonallyVisited and wasPersonallyVisited(jobId)) then return true end
     return false
 end
 
@@ -4123,9 +4123,7 @@ do
         if tonumber(data.placeId)~=game.PlaceId or (tonumber(data.cycle) or 0)<ServerSync.cycle then return end
         local cycle=tonumber(data.cycle) or 1
         if cycle>ServerSync.cycle or data.count==1000 then
-            recentVisitedServers={}; visitedServersSet={}
-            _G[visitedGlobalKey]=recentVisitedServers
-            if HAS_FS then pcall(writefile,HopperData.VISITED_SERVERS_FILE,"[]") end
+            -- The display counter may cycle; personal visit history remains permanent.
         end
         ServerSync.cycle=cycle; ServerSync.count=tonumber(data.count) or 0
         ServerSync.history={}; ServerSync.blocked={}
@@ -4222,6 +4220,10 @@ function loadRecentVisited()
 end
 loadRecentVisited()
 
+function wasPersonallyVisited(jobId)
+    return visitedServersSet[normalizeJobId(jobId)] == true
+end
+
 function addVisitedServer(jobId)
     if not jobId or jobId == "" then return end
     local norm = normalizeJobId(jobId)
@@ -4231,10 +4233,6 @@ function addVisitedServer(jobId)
         if normalizeJobId(id) == norm then table.remove(recentVisitedServers, i); break end
     end
     table.insert(recentVisitedServers, 1, jobId)
-    while #recentVisitedServers > 1000 do
-        local removed = table.remove(recentVisitedServers)
-        if removed then visitedServersSet[normalizeJobId(removed)] = nil end
-    end
     _G[visitedGlobalKey] = recentVisitedServers
     pcall(function()
         if HAS_FS and writefile then
@@ -4277,9 +4275,7 @@ do
         if HAS_FS then pcall(function() writefile(file,HttpService:JSONEncode(state)) end) end
     end
     local function clearHistory()
-        recentVisitedServers={}; visitedServersSet={}
-        _G[visitedGlobalKey]=recentVisitedServers
-        if HAS_FS then pcall(function() writefile(HopperData.VISITED_SERVERS_FILE,"[]") end) end
+        -- Only the checked counter resets; never erase personal visit history.
     end
     function recordServerCheck(jobId)
         ServerSync.checked(jobId)
@@ -4425,7 +4421,7 @@ function hopTo(jobId, placeId, isTaskHop)
         log("Телепорт", "Отмена: попытка прыжка на текущий же сервер!")
         return false
     end
-    if not isTaskHop and isVisitedServer(jobId) then
+    if wasPersonallyVisited(jobId) or (not isTaskHop and isVisitedServer(jobId)) then
         log("Телепорт", string.format("СТРОГИЙ ЗАПРЕТ: Сервер %s уже посещался! Отмена телепорта.", tostring(jobId):sub(1, 12)))
         return false
     end
@@ -4441,6 +4437,8 @@ function hopTo(jobId, placeId, isTaskHop)
         log("Sync","Сервер занят, уже проверен или локальная синхронизация недоступна")
         return false
     end
+    -- Reserve locally before yielding so HUD and every mode reject this destination.
+    addVisitedServer(jobId)
 
     -- ГАРАНТИЯ 3D РЕНДЕРА ПЕРЕД ТЕЛЕПОРТОМ (Предотвращает краш DirectX / D3D11 device loss)
     pcall(function()
@@ -8635,7 +8633,7 @@ task.spawn(function()
             else table.insert(lines,"Local server is offline") end
             text.Text=table.concat(lines,"\n")
         end
-        task.wait(2)
+        task.wait(0.5)
     end
     hud:Destroy()
 end)
@@ -9299,7 +9297,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.10",
+    Text = "v2.11",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
