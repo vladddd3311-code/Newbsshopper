@@ -4134,6 +4134,10 @@ do
             local response=req({Url="http://127.0.0.1:18889/servers/"..action,Method="POST",Timeout=3,
                 Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(data)})
             local decoded=HttpService:JSONDecode(response.Body or response.body)
+            if HAS_FS then pcall(function()
+                local shared=HttpService:JSONDecode(readfile("bss_searcher_render.json"))
+                if type(shared.disabled)=="boolean" then decoded.searcherDisable3d=shared.disabled end
+            end) end
             if type(decoded.searcherDisable3d)=="boolean" then
                 if not ServerSync.graphicsDirty or decoded.searcherDisable3d==CONFIG.SEARCHER_DISABLE_3D then
                     ServerSync.graphicsDirty=false
@@ -9302,7 +9306,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.18",
+    Text = "v2.19",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -10047,6 +10051,9 @@ local lastVal = new("TextLabel", {
 -- 4. Quick Targets
 makeToggle(PAGE_HOME, "Disable 3D on Searchers", "Shared setting · applies to connected Searcher accounts", CONFIG.SEARCHER_DISABLE_3D==true, 19, function(value)
     CONFIG.SEARCHER_DISABLE_3D=value
+    if HAS_FS then
+        pcall(writefile,"bss_searcher_render.json",HttpService:JSONEncode({disabled=value}))
+    end
     ServerSync.graphicsDirty=true
     saveNow()
     task.spawn(function() ServerSync.request("graphics") end)
@@ -11831,6 +11838,32 @@ do
 end
 
 trace("Запуск завершён")
+task.spawn(function()
+    local warned=false
+    while alive() do
+        local shared
+        if HAS_FS then
+            pcall(function()
+                local data=HttpService:JSONDecode(readfile("bss_searcher_render.json"))
+                if type(data.disabled)=="boolean" then shared=data.disabled end
+            end)
+        end
+        if shared~=nil and CONFIG.SEARCHER_DISABLE_3D~=shared then
+            CONFIG.SEARCHER_DISABLE_3D=shared
+            saveNow()
+        end
+        if Hopper.currentKey=="searcher" and CONFIG.SEARCHER_DISABLE_3D~=nil and not isTeleportInProgress then
+            local ok,err=pcall(function()
+                RunService:Set3dRenderingEnabled(not CONFIG.SEARCHER_DISABLE_3D)
+            end)
+            if not ok and not warned then
+                warned=true
+                warn("[Hopper] Searcher rendering failed: " .. tostring(err))
+            end
+        end
+        task.wait(1)
+    end
+end)
 
 print("=====================================================")
 print("  BSS HOPPER v1.1 ЗАГРУЖЕН")
