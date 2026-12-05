@@ -7306,7 +7306,7 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
             end
 
             -- Ограничение цели СТРОГО в границы поля (персонаж доходит до 99% поля!)
-            if anchorZone and patrolTarget then
+            if anchorZone and patrolTarget and not activeTokenObj then
                 local lp = anchorZone.CFrame:PointToObjectSpace(patrolTarget)
                 local safeX = math.clamp(lp.X, -limitX, limitX)
                 local safeZ = math.clamp(lp.Z, -limitZ, limitZ)
@@ -7322,9 +7322,13 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
                 local dist = flatDelta.Magnitude
 
                 local currentSpd = getCalculatedWalkSpeed(isP1 or isBurstLootActive)
-                if activeTokenObj and dist < 7 then currentSpd = math.min(currentSpd, 12) end
-                if dist > (activeTokenObj and 0.35 or 1.2) then
-                    local moveDir = flatDelta.Unit
+                if activeTokenObj then humanoid.Jump = false end
+                if activeTokenObj or dist > 1.2 then
+                    local moveDir = dist > 0.05 and flatDelta.Unit or Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
+                    if activeTokenObj then
+                        -- Run through the token center instead of stopping at its pickup radius.
+                        flatTarget = flatTarget + moveDir * math.max(2, root.Size.X)
+                    end
                     humanoid.AutoRotate = true
                     humanoid:Move(moveDir, false)
                     humanoid:MoveTo(flatTarget)
@@ -7339,15 +7343,14 @@ collectTokensFor = function(maxSeconds, stopFn, fieldAnchor, lootMode)
                     end
                 end
 
-                -- Защита от застревания в преградах (прыжок при остановке):
+                -- Retry the approach without jumping away from ground tokens.
                 local now = os.clock()
                 if not lastRecordedPos then lastRecordedPos = currentPos end
                 if (currentPos - lastRecordedPos).Magnitude < 0.6 then
                     if not stuckStartTime then stuckStartTime = now end
                     if (now - stuckStartTime > 0.6) then
-                        pcall(function() humanoid.Jump = true end)
                         pcall(disableSprinklerCollision)
-                        patrolTarget = nil
+                        if not activeTokenObj then patrolTarget = nil end
                         stuckStartTime = nil
                         lastRecordedPos = currentPos
                     end
@@ -9264,7 +9267,7 @@ round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.16",
+    Text = "v2.17",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
