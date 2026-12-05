@@ -9260,7 +9260,7 @@ end
 --  MAIN CLICK GUI WINDOW
 -- ══════════════════════════════════════════════════════════════════════
 local WIN_W, WIN_H = 820, 540
-local HEADER_H = 60
+local HEADER_H = 38
 local SIDEBAR_W = 164
 
 local win = new("Frame", {
@@ -9326,11 +9326,12 @@ local verBadge = new("Frame", {
     BorderSizePixel = 0,
     Parent = head,
 })
+verBadge.Visible=false
 round(verBadge, 6)
 new("TextLabel", {
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "v2.22",
+    Text = "v2.23",
     TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -9346,6 +9347,7 @@ readyPill = new("Frame", {
     BorderSizePixel = 0,
     Parent = head,
 })
+readyPill.Visible=false
 round(readyPill, 6)
 local pillDot = new("Frame", {
     Size = UDim2.new(0, 6, 0, 6),
@@ -9390,7 +9392,7 @@ local quickBtn = new("TextButton", {
     Size = UDim2.new(0, 78, 0, 26),
     Position = UDim2.new(1, -158, 0.5, -13),
     BackgroundColor3 = C.card,
-    Text = "⚙ QUICK",
+    Text = "⚙",
     Font = Enum.Font.GothamBold,
     TextSize = 10,
     TextColor3 = C.accent,
@@ -9426,7 +9428,7 @@ local menuToggleBtn = new("TextButton", {
     Font = Enum.Font.GothamBold,
     TextSize = 10,
     BorderSizePixel = 0,
-    Visible = not isOpen,
+    Visible = false,
     Parent = head,
 })
 round(menuToggleBtn, 6)
@@ -9439,7 +9441,7 @@ local closeBtn = new("TextButton", {
     Size = UDim2.new(0, 30, 0, 30),
     Position = UDim2.new(1, -38, 0.5, -15),
     BackgroundColor3 = C.card,
-    Text = isOpen and "✕" or "▼",
+    Text = "×",
     TextColor3 = isOpen and C.dim or C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = 12,
@@ -11391,15 +11393,17 @@ for idx, itemMeta in ipairs(TRACKED_BAG_ITEMS) do
     round(card, 6)
     stroke(card, C.border, 1)
 
-    new("TextLabel", {
-        Size = UDim2.new(0, 18, 1, 0),
-        Position = UDim2.new(0, 6, 0, 0),
-        BackgroundTransparency = 1,
-        Text = itemMeta.icon,
-        Font = Enum.Font.GothamBold,
-        TextSize = 11,
-        Parent = card,
-    })
+    local asset
+    for _,entry in ipairs(HopperData.FAST_RARE_OPTIONS) do
+        if entry[1]==itemMeta.name or (itemMeta.name=="Ticket" and entry[1]=="Tickets") then asset=tonumber(entry[2]);break end
+    end
+    if asset then
+        new("ImageLabel",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(0,5,0.5,-11),
+            BackgroundTransparency=1,Image="rbxassetid://" .. tostring(asset),ScaleType=Enum.ScaleType.Fit,Parent=card})
+    else
+        new("TextLabel",{Size=UDim2.new(0,22,1,0),Position=UDim2.fromOffset(5,0),BackgroundTransparency=1,
+            Text=itemMeta.icon,Font=Enum.Font.GothamBold,TextSize=14,Parent=card})
+    end
     new("TextLabel", {
         Size = UDim2.new(1, -54, 1, 0),
         Position = UDim2.new(0, 26, 0, 0),
@@ -11489,9 +11493,12 @@ updateLootedUI = function()
         local count = 0
         if HopperData.LOOT_REPORT_STATS.items then
             if itemName == "Gifted Egg" then
-                count = (HopperData.LOOT_REPORT_STATS.items["Gifted Silver Egg"] or 0) + (HopperData.LOOT_REPORT_STATS.items["Gifted Gold Egg"] or 0) + (HopperData.LOOT_REPORT_STATS.items["Gifted Diamond Egg"] or 0)
+                local gains=HopperData.report and HopperData.report.gained or {}
+                count=(gains.GiftedSilverEgg or gains["Gifted Silver Egg"] or 0)+(gains.GiftedGoldEgg or gains["Gifted Gold Egg"] or 0)+(gains.GiftedDiamondEgg or gains["Gifted Diamond Egg"] or 0)
             else
-                count = HopperData.LOOT_REPORT_STATS.items[itemName] or 0
+                local gains=HopperData.report and HopperData.report.gained or {}
+                local key=itemName:gsub(" ","")
+                count=gains[itemName] or gains[key] or (itemName=="Ticket" and (gains.Tickets or 0)) or 0
             end
         end
         lbl.Text = tostring(count)
@@ -11663,10 +11670,10 @@ setWindow = function(show)
     sidebar.Visible = show
     content.Visible = show
     if closeBtn then
-        closeBtn.Text = show and "✕" or "▼"
+        closeBtn.Text = "×"
         closeBtn.TextColor3 = show and C.dim or C.accent
     end
-    if menuToggleBtn then menuToggleBtn.Visible = not show end
+    if menuToggleBtn then menuToggleBtn.Visible = false end
     hint.Text = show and "LMB: Toggle Bot  •  RMB / F: Menu  •  P: Pause"
         or "Click header or floating icon to expand menu"
     uiState.winOpen = show
