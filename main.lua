@@ -9268,7 +9268,7 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 local WIN_W, WIN_H = 680, 500
 local HEADER_H = 38
-local SIDEBAR_W = 136
+local SIDEBAR_W = 138
 
 local win = new("Frame", {
     Name = "MainWindow",
@@ -9499,77 +9499,36 @@ new("UIPadding", {
     Parent = sidebar,
 })
 
-new("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 16),
-    BackgroundTransparency = 1,
-    Text = "NAVIGATION",
-    TextColor3 = C.dim,
-    Font = Enum.Font.GothamBold,
-    TextSize = 9,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    LayoutOrder = 0,
-    Parent = sidebar,
-})
-
 local tabButtons = {}
 local tabOrder = 1
-local function makeTab(icon, label, key)
-    local b = new("TextButton", {
-        Size = UDim2.new(1, 0, 0, 30),
-        BackgroundColor3 = C.sidebar,
-        Text = "",
+local function makeTab(label, key)
+    local button = new("TextButton", {
+        Size = UDim2.new(1, 0, 0, 36),
+        BackgroundColor3 = C.cardHover,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         AutoButtonColor = false,
+        Text = label,
+        TextColor3 = C.text,
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
         LayoutOrder = tabOrder,
         Active = true,
         Parent = sidebar,
     })
     tabOrder = tabOrder + 1
-    round(b, 7)
-
-    local bar = new("Frame", {
-        Size = UDim2.new(0, 3, 1, -12),
-        Position = UDim2.new(0, 0, 0, 6),
-        BackgroundColor3 = C.accent,
-        BorderSizePixel = 0,
-        Visible = false,
-        Parent = b,
-    })
-    round(bar, 2)
-
-    local ico = new("TextLabel", {
-        Size = UDim2.new(0, 22, 1, 0),
-        Position = UDim2.new(0, 8, 0, 0),
-        BackgroundTransparency = 1,
-        Text = icon,
-        Font = Enum.Font.GothamBold,
-        TextSize = 13,
-        TextColor3 = C.dim,
-        Active = false,
-        Parent = b,
-    })
-    local lbl = new("TextLabel", {
-        Size = UDim2.new(1, -34, 1, 0),
-        Position = UDim2.new(0, 34, 0, 0),
-        BackgroundTransparency = 1,
-        Text = label,
-        TextColor3 = C.dim,
-        Font = Enum.Font.GothamBold,
-        TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Active = false,
-        Parent = b,
-    })
-    tabButtons[key] = { btn=b, bar=bar, icon=ico, label=lbl }
-    return b
+    round(button, 8)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 9), Parent = button })
+    tabButtons[key] = button
 end
 
-makeTab("D", "Dashboard", "main")
-makeTab("S", "Sprouts", "sprouts")
-makeTab("P", "Combat", "planters_mobs")
-makeTab("L", "Looted", "looted")
-makeTab("C", "Configs", "configs")
-makeTab("G", "Settings", "settings")
+makeTab("Dashboard", "main")
+makeTab("Sprouts", "sprouts")
+makeTab("Combat", "planters_mobs")
+makeTab("Looted", "looted")
+makeTab("Configs", "configs")
+makeTab("Settings", "settings")
 
 -- ══════════════════════════════════════════════════════════════════════
 --  CONTENT CONTAINER
@@ -11678,20 +11637,16 @@ local pages = {
 showPage = function(which)
     if not pages[which] then which = "main" end
     for key, pg in pairs(pages) do pg.Visible = (key == which) end
-    for key, t in pairs(tabButtons) do
-        local on = (key == which)
-        t.bar.Visible = on
-        t.btn.BackgroundColor3 = on and C.cardHover or C.sidebar
-        t.icon.TextColor3 = on and C.accent or C.dim
-        t.label.TextColor3 = on and C.text or C.dim
+    for key, button in pairs(tabButtons) do
+        button.BackgroundTransparency = key == which and 0 or 1
     end
     content.CanvasPosition = Vector2.new(0, 0)
     if which == "looted" and updateLootedUI then updateLootedUI() end
     if refresh then pcall(refresh) end
 end
 
-for key, t in pairs(tabButtons) do
-    t.btn.MouseButton1Click:Connect(function()
+for key, button in pairs(tabButtons) do
+    button.MouseButton1Click:Connect(function()
         if not isOpen then setWindow(true) end
         showPage(key)
     end)
