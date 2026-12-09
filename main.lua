@@ -9072,19 +9072,19 @@ local old = PlayerGui:FindFirstChild("BssHopperGui")
 if old then old:Destroy() end
 
 C = {
-    bg = Color3.fromRGB(16, 17, 23),
-    panel = Color3.fromRGB(19, 20, 27),
-    sidebar = Color3.fromRGB(12, 13, 18),
-    card = Color3.fromRGB(29, 31, 43),
-    cardHover = Color3.fromRGB(37, 39, 54),
-    cardHi = Color3.fromRGB(34, 36, 51),
-    field = Color3.fromRGB(23, 25, 35),
-    border = Color3.fromRGB(49, 51, 66),
-    borderActive = Color3.fromRGB(166, 159, 243),
-    text = Color3.fromRGB(235, 238, 249),
-    dim = Color3.fromRGB(139, 143, 161),
-    accent = Color3.fromRGB(166, 159, 243),
-    accent2 = Color3.fromRGB(48, 46, 77),
+    bg = Color3.fromRGB(9, 15, 31),
+    panel = Color3.fromRGB(18, 28, 49),
+    sidebar = Color3.fromRGB(23, 34, 57),
+    card = Color3.fromRGB(28, 41, 66),
+    cardHover = Color3.fromRGB(40, 55, 84),
+    cardHi = Color3.fromRGB(34, 48, 76),
+    field = Color3.fromRGB(18, 28, 49),
+    border = Color3.fromRGB(50, 66, 99),
+    borderActive = Color3.fromRGB(172, 201, 255),
+    text = Color3.fromRGB(232, 241, 255),
+    dim = Color3.fromRGB(161, 179, 207),
+    accent = Color3.fromRGB(172, 201, 255),
+    accent2 = Color3.fromRGB(41, 74, 122),
     danger = Color3.fromRGB(239, 68, 68),     -- #ef4444 Red
     warn = Color3.fromRGB(245, 158, 11),      -- #f59e0b Amber
 }
