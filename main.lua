@@ -324,7 +324,7 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 local CONFIG = {
     MODE = "searcher",
-    API_URL = "http://127.0.0.1:18889",
+    API_URL = "https://hopper-railway-production.up.railway.app",
     API_KEY = "REPLACE_WITH_YOUR_API_KEY",
     SELF_TAG = "searcher1",
     VICIOUS_CHANNEL_ID = "",
@@ -7647,7 +7647,7 @@ function Searcher.New()
 end
 
 function postJson(path, body)
-    local url = "http://127.0.0.1:18889" .. path
+    local url = (CONFIG.API_URL or "https://hopper-railway-production.up.railway.app") .. path
     local req = (syn and syn.request) or (http and http.request) or http_request or request
     if type(req) == "function" then
         local response = req({
@@ -8075,7 +8075,7 @@ function Looter:harvest(sproutObj)
 end
 
 local function makeApiUrl(path)
-    local base = "http://127.0.0.1:18889"
+    local base = CONFIG.API_URL or "https://hopper-railway-production.up.railway.app"
     local key = CONFIG.API_KEY or ""
     local sep = string.find(path, "?", 1, true) and "&" or "?"
     return string.format("%s%s%sapiKey=%s", base, path, sep, key)
@@ -11954,3 +11954,4 @@ _G.BSS_Hopper = {
     Bypass = _G.ExtraHopBypass,
     TeleportStatus = function() return teleportQueueStatus end,
 }
+
