@@ -1736,20 +1736,26 @@ function getFieldForPos(pos, maxExtra)
 end
 
 function detectField(sprout)
-    local pos = worldPos(sprout)
-    if not pos then return nil end
-    local fName = getFieldForPos(pos, 25)
-    if fName then return fName end
+    -- Read the current position instead of the token-position cache.
+    local okPos, pos = pcall(_rawWorldPos, sprout)
+    if not okPos or not pos then return nil end
     local zones = Workspace:FindFirstChild("FlowerZones")
     if not zones then return nil end
-    local okC, children = pcall(function() return zones:GetChildren() end)
-    if not okC then return nil end
-    local bestName, bestDist = nil, math.huge
-    for _, zone in ipairs(children) do
-        local zpos = worldPos(zone)
-        if zpos then
-            local d = (zpos - pos).Magnitude
-            if d < bestDist then bestDist = d; bestName = zone.Name end
+
+    local bestName, bestDistance, bestHeight = nil, math.huge, math.huge
+    for _, zone in ipairs(zones:GetChildren()) do
+        if zone:IsA("BasePart") then
+            local lp = zone.CFrame:PointToObjectSpace(pos)
+            local half = zone.Size * 0.5
+            local dx = math.max(math.abs(lp.X) - half.X, 0)
+            local dz = math.max(math.abs(lp.Z) - half.Z, 0)
+            local distance = dx * dx + dz * dz
+            local height = math.abs(lp.Y)
+            -- Prefer true containment. A small margin handles sprouts at field edges.
+            if height <= 80 and distance <= 25
+                and (distance < bestDistance or (distance == bestDistance and height < bestHeight)) then
+                bestName, bestDistance, bestHeight = zone.Name, distance, height
+            end
         end
     end
     return bestName
