@@ -334,6 +334,7 @@ local CONFIG = {
     PUFF_MIN_RARITY = "common",
     FIXED_LEVEL = "basic",
     MIN_RARITY = "basic",
+    RED_HQ_ENABLED = false,
     SPROUT_FIELDS = {},
     ALLOWED_SPROUT_RARITIES = {
         basic = true,
@@ -558,7 +559,7 @@ local PERSIST_ENV = _G
 pcall(function() if type(getgenv) == "function" then PERSIST_ENV = getgenv() end end)
 
 HopperData.SAVED_KEYS = {
-    "MODE","API_URL","API_KEY","SELF_TAG","VICIOUS_CHANNEL_ID","VICIOUS_FIELD_FROM","VICIOUS_FIELD_TO","FIXED_LEVEL","MIN_RARITY","SPROUT_FIELDS","ALLOWED_SPROUT_RARITIES",
+    "MODE","API_URL","API_KEY","SELF_TAG","VICIOUS_CHANNEL_ID","VICIOUS_FIELD_FROM","VICIOUS_FIELD_TO","FIXED_LEVEL","MIN_RARITY","RED_HQ_ENABLED","SPROUT_FIELDS","ALLOWED_SPROUT_RARITIES",
     "PLACE_ID","HOP_DELAY","POLL_INTERVAL","BROKEN_WAIT","INITIAL_CHECK",
     "REPORT_DELAY","CONNECT_TIMEOUT","MAX_ATTEMPTS","FAILED_TTL",
     "DEBUG_SPROUT","AUTO_START","CHECK_VICIOUS","CHECK_SPROUTS","CHECK_PUFFSHROOMS",
@@ -8228,7 +8229,8 @@ function Looter:fetchNext()
                 local age = tonumber(t.age) or 0
                 if jid ~= "" and age <= 240 and not isTaskVisited(jid) then
                     local taskRarity = normalizeRarity(t.level)
-                    if HopperData.allowSprout(taskRarity, t.fieldName) then
+                    if (t.searcherTag ~= "RedHQ" or CONFIG.RED_HQ_ENABLED == true)
+                        and HopperData.allowSprout(taskRarity, t.fieldName) then
                         local prio = HopperData.RARITY_PRIORITY[taskRarity] or 1
                         table.insert(candidates, {
                             jobId = jid,
@@ -10077,6 +10079,10 @@ makeToggle(PAGE_HOME, "Atlas While Idle", "Farm with Atlas while the looter queu
     saveNow()
 end)
 section(PAGE_HOME, "Quick Targets", 30)
+makeToggle(PAGE_HOME, "Red HQ Sprouts", "Receive from browser bridge · uses rarity and field filters", CONFIG.RED_HQ_ENABLED == true, 30, function(v)
+    CONFIG.RED_HQ_ENABLED = v
+    saveNow()
+end)
 makeToggle(PAGE_HOME, "Loot Sprouts", "Automatically locate and harvest sprouts", CONFIG.CHECK_SPROUTS ~= false, 31, function(v)
     CONFIG.CHECK_SPROUTS = v; saveNow()
 end)
