@@ -8075,7 +8075,10 @@ function Looter:harvest(sproutObj)
 end
 
 local function makeApiUrl(path)
-    local base = tostring(CONFIG.API_URL or "")\n    if base == "" or string.find(base, "127.0.0.1", 1, true) or string.find(base, "localhost", 1, true) then\n        base = "https://hopper-railway-production.up.railway.app"\n    end
+    local base = tostring(CONFIG.API_URL or "")
+    if base == "" or string.find(base, "127.0.0.1", 1, true) or string.find(base, "localhost", 1, true) then
+        base = "https://hopper-railway-production.up.railway.app"
+    end
     local key = CONFIG.API_KEY or ""
     local sep = string.find(path, "?", 1, true) and "&" or "?"
     return string.format("%s%s%sapiKey=%s", base, path, sep, key)
@@ -8652,7 +8655,8 @@ task.spawn(function()
             if ok and data and data.queue then
                 local shown = 0
                 for _,item in ipairs(data.queue) do
-                    local itemType = item.type or "sprout"\n                    local enabled = (itemType == "sprout" and CONFIG.CHECK_SPROUTS ~= false
+                    local itemType = item.type or "sprout"
+                    local enabled = (itemType == "sprout" and CONFIG.CHECK_SPROUTS ~= false
                         and (not CONFIG.ALLOWED_SPROUT_RARITIES or CONFIG.ALLOWED_SPROUT_RARITIES[normalizeRarity(item.rarity)] ~= false))
                         or (itemType == "vicious" and CONFIG.CHECK_VICIOUS ~= false)
                         or (itemType == "puffshroom" and CONFIG.CHECK_PUFFSHROOMS ~= false)
