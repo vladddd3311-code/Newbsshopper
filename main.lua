@@ -8075,7 +8075,7 @@ function Looter:harvest(sproutObj)
 end
 
 local function makeApiUrl(path)
-    local base = CONFIG.API_URL or "https://hopper-railway-production.up.railway.app"
+    local base = tostring(CONFIG.API_URL or "")\n    if base == "" or string.find(base, "127.0.0.1", 1, true) or string.find(base, "localhost", 1, true) then\n        base = "https://hopper-railway-production.up.railway.app"\n    end
     local key = CONFIG.API_KEY or ""
     local sep = string.find(path, "?", 1, true) and "&" or "?"
     return string.format("%s%s%sapiKey=%s", base, path, sep, key)
@@ -8086,7 +8086,7 @@ local function apiGet(path)
     local req=(syn and syn.request) or (http and http.request) or http_request or request
     if not req then return nil,"Executor HTTP request unavailable" end
     local ok,response=pcall(req,{Url=url,Method="GET"})
-    if not ok or not response then return nil,"Local server offline" end
+    if not ok or not response then return nil,"Railway server unavailable" end
     local raw=response.Body or response.body
     local status=tonumber(response.StatusCode or response.Status)
     if not raw or raw == "" then
