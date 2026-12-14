@@ -334,6 +334,7 @@ local CONFIG = {
     PUFF_MIN_RARITY = "common",
     FIXED_LEVEL = "basic",
     MIN_RARITY = "basic",
+    SPROUT_FIELDS = {},
     ALLOWED_SPROUT_RARITIES = {
         basic = true,
         moon = true,
@@ -557,7 +558,7 @@ local PERSIST_ENV = _G
 pcall(function() if type(getgenv) == "function" then PERSIST_ENV = getgenv() end end)
 
 HopperData.SAVED_KEYS = {
-    "MODE","API_URL","API_KEY","SELF_TAG","VICIOUS_CHANNEL_ID","VICIOUS_FIELD_FROM","VICIOUS_FIELD_TO","FIXED_LEVEL","MIN_RARITY","ALLOWED_SPROUT_RARITIES",
+    "MODE","API_URL","API_KEY","SELF_TAG","VICIOUS_CHANNEL_ID","VICIOUS_FIELD_FROM","VICIOUS_FIELD_TO","FIXED_LEVEL","MIN_RARITY","SPROUT_FIELDS","ALLOWED_SPROUT_RARITIES",
     "PLACE_ID","HOP_DELAY","POLL_INTERVAL","BROKEN_WAIT","INITIAL_CHECK",
     "REPORT_DELAY","CONNECT_TIMEOUT","MAX_ATTEMPTS","FAILED_TTL",
     "DEBUG_SPROUT","AUTO_START","CHECK_VICIOUS","CHECK_SPROUTS","CHECK_PUFFSHROOMS",
@@ -7646,8 +7647,16 @@ function Searcher.New()
     }, Searcher)
 end
 
+function HopperData.queueBase()
+    local base = tostring(CONFIG.API_URL or "")
+    if base == "" or string.find(base, "127.0.0.1", 1, true) or string.find(base, "localhost", 1, true) then
+        base = "https://hopper-railway-production.up.railway.app"
+    end
+    return (base:gsub("/+$", ""))
+end
+
 function postJson(path, body)
-    local url = (CONFIG.API_URL or "https://hopper-railway-production.up.railway.app") .. path
+    local url = HopperData.queueBase() .. path
     local req = (syn and syn.request) or (http and http.request) or http_request or request
     if type(req) == "function" then
         local response = req({
@@ -7689,10 +7698,9 @@ function Searcher:report(jobId, rarity, fieldName)
         fieldName = fieldName or "unknown",
         searcherTag = CONFIG.SELF_TAG,
     })
-    self.stats.reportsSent += 1
     self.stats.lastSprout = { fieldName = fieldName or "detected", rarity = rarity }
 
-    if true then -- Both modes use this computer's private queue.
+    do
         -- Broadcast to Telegram & Webhook
         sendTelegramMessage(string.format("🌱 *Sprout Detected!* [%s]\n• Field: *%s*\n• Server JobId: `%s`", tostring(rarity):upper(), tostring(fieldName), tostring(jobId)))
         notifyAllWebhooks("Sprout Detected", string.format("Rarity: %s\nField: %s\nJobId: %s", rarity, fieldName, jobId), "00f5a0")
@@ -7705,11 +7713,21 @@ function Searcher:report(jobId, rarity, fieldName)
         local maxAttempts = math.min(3, math.max(2, tonumber(CONFIG.MAX_ATTEMPTS) or 2))
         for attempt = 1, maxAttempts do
             local ok, resp = pcall(function() return postJson("/report", body) end)
-            if ok and not responseRejected(resp) then return true end
+            if ok then
+                local decoded, ack = pcall(function() return HttpService:JSONDecode(resp) end)
+                if decoded and type(ack) == "table" and (ack.status == "ok" or ack.ok == true or ack.success == true) then
+                    self.stats.reportsSent += 1
+                    self.stats.currentStatus = "Sprout accepted by queue"
+                    return true
+                end
+            end
             if attempt < maxAttempts then task.wait(0.2) end
         end
     end
-    return true
+    self.stats.currentStatus = "Sprout report failed"
+    log("Searcher", self.stats.currentStatus)
+    task.wait(2)
+    return false
 end
 
 function Searcher:reportVicious(jobId, kind, fieldName)
@@ -8075,10 +8093,7 @@ function Looter:harvest(sproutObj)
 end
 
 local function makeApiUrl(path)
-    local base = tostring(CONFIG.API_URL or "")
-    if base == "" or string.find(base, "127.0.0.1", 1, true) or string.find(base, "localhost", 1, true) then
-        base = "https://hopper-railway-production.up.railway.app"
-    end
+    local base = HopperData.queueBase()
     local key = CONFIG.API_KEY or ""
     local sep = string.find(path, "?", 1, true) and "&" or "?"
     return string.format("%s%s%sapiKey=%s", base, path, sep, key)
@@ -8163,6 +8178,13 @@ function Looter:fetchNextVicious()
     return nil, lastErr
 end
 
+function HopperData.allowSprout(rarity, field)
+    local key = normalizeRarity(rarity)
+    if CONFIG.ALLOWED_SPROUT_RARITIES and CONFIG.ALLOWED_SPROUT_RARITIES[key] == false then return false end
+    local fields = (CONFIG.SPROUT_FIELDS or {})[key]
+    return not fields or next(fields) == nil or fields[field] == true
+end
+
 function Looter:fetchNext()
     -- 0. Check local queue first (Only You mode or fast local transfer)
     local localTarget = nil
@@ -8200,7 +8222,7 @@ function Looter:fetchNext()
                 local age = tonumber(t.age) or 0
                 if jid ~= "" and age <= 240 and not isTaskVisited(jid) then
                     local taskRarity = normalizeRarity(t.level)
-                    if not CONFIG.ALLOWED_SPROUT_RARITIES or CONFIG.ALLOWED_SPROUT_RARITIES[taskRarity] ~= false then
+                    if HopperData.allowSprout(taskRarity, t.fieldName) then
                         local prio = HopperData.RARITY_PRIORITY[taskRarity] or 1
                         table.insert(candidates, {
                             jobId = jid,
@@ -8224,25 +8246,12 @@ function Looter:fetchNext()
             end)
             return candidates[1], nil
         end
+        if type(qList) == "table" then return nil, nil end
     else
         lastErr = qErr
     end
 
-    -- 2. Если в /queue ничего не подошло — опрашиваем /next
-    local nData, nErr = apiGet("/next")
-    if nData and not nData.empty and nData.jobId then
-        local jid = tostring(nData.jobId)
-        local age = tonumber(nData.age) or 0
-        local taskRarity = normalizeRarity(nData.level)
-        local isRarityAllowed = not CONFIG.ALLOWED_SPROUT_RARITIES or (CONFIG.ALLOWED_SPROUT_RARITIES[taskRarity] ~= false)
-        if age <= 240 and not isTaskVisited(jid) and isRarityAllowed then
-            nData.level = taskRarity
-            return nData, nil
-        end
-    elseif not lastErr then
-        lastErr = nErr
-    end
-
+    -- Do not consume other looters’ tasks when the queue is unavailable.
     return nil, lastErr
 end
 
@@ -8648,7 +8657,7 @@ task.spawn(function()
         local instance = Hopper and Hopper.instances and Hopper.instances.looter
         panel.Visible=instance ~= nil and Hopper.currentKey == "looter" and instance.thread ~= nil
         if panel.Visible then
-            local lines={"LOCAL QUEUE",tostring(instance.stats.currentStatus or ""),""}
+            local lines={"SPROUT QUEUE · R2",tostring(instance.stats.currentStatus or ""),""}
             local checked=getServerScanProgress()
             table.insert(lines,2,string.format("Servers checked: %d / 1000",checked))
             local ok,data=pcall(function() return apiGet("/queue") end)
@@ -8657,7 +8666,7 @@ task.spawn(function()
                 for _,item in ipairs(data.queue) do
                     local itemType = item.type or "sprout"
                     local enabled = (itemType == "sprout" and CONFIG.CHECK_SPROUTS ~= false
-                        and (not CONFIG.ALLOWED_SPROUT_RARITIES or CONFIG.ALLOWED_SPROUT_RARITIES[normalizeRarity(item.rarity)] ~= false))
+                        and HopperData.allowSprout(item.rarity or item.level, item.fieldName))
                         or (itemType == "vicious" and CONFIG.CHECK_VICIOUS ~= false)
                         or (itemType == "puffshroom" and CONFIG.CHECK_PUFFSHROOMS ~= false)
                     if enabled and not isTaskVisited(tostring(item.jobId)) then
@@ -8666,8 +8675,8 @@ task.spawn(function()
                         if shown >= 7 then break end
                     end
                 end
-                if shown==0 then table.insert(lines,"Waiting for searchers…") end
-            else table.insert(lines,"Local server is offline") end
+                if shown==0 then table.insert(lines,#data.queue > 0 and "Filtered or visited servers" or "Waiting for searchers…") end
+            else table.insert(lines,"Queue request failed") end
             text.Text=table.concat(lines,"\n")
         end
         task.wait(0.5)
@@ -10129,6 +10138,35 @@ for rIdx, rInfo in ipairs(sproutRarities) do
         CONFIG.ALLOWED_SPROUT_RARITIES = CONFIG.ALLOWED_SPROUT_RARITIES or {}
         CONFIG.ALLOWED_SPROUT_RARITIES[rInfo.key] = v
         saveNow()
+    end)
+end
+
+do
+    local function group(parent, label, order, build)
+        local list = new("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,
+            BackgroundTransparency=1,Visible=false,LayoutOrder=order+1,Parent=parent})
+        new("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,5),Parent=list})
+        makeBtn(parent,label,"+",C.card,order,function()
+            list.Visible = not list.Visible
+            if list.Visible and build then build(list); build=nil end
+        end)
+    end
+    group(PAGE_SPROUTS,"Looter · Fields by rarity (none = all)",18,function(root)
+        for i,info in ipairs(sproutRarities) do
+            local key = info.key
+            group(root,info.label .. " · Fields",i*2,function(list)
+                for j,name in ipairs(HopperData.ALL_BSS_FIELDS) do
+                    local fields = (CONFIG.SPROUT_FIELDS or {})[key] or {}
+                    makeToggle(list,name,nil,fields[name]==true,j,function(enabled)
+                        CONFIG.SPROUT_FIELDS = CONFIG.SPROUT_FIELDS or {}
+                        local selected = CONFIG.SPROUT_FIELDS[key] or {}
+                        selected[name] = enabled or nil
+                        CONFIG.SPROUT_FIELDS[key] = next(selected) and selected or nil
+                        saveNow()
+                    end)
+                end
+            end)
+        end
     end)
 end
 
