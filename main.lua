@@ -8648,17 +8648,17 @@ task.spawn(function()
             local lines={"LOCAL QUEUE",tostring(instance.stats.currentStatus or ""),""}
             local checked=getServerScanProgress()
             table.insert(lines,2,string.format("Servers checked: %d / 1000",checked))
-            local ok,data=pcall(function() return apiGet("/hud") end)
+            local ok,data=pcall(function() return apiGet("/queue") end)
             if ok and data and data.queue then
                 local shown = 0
                 for _,item in ipairs(data.queue) do
-                    local enabled = (item.type == "sprout" and CONFIG.CHECK_SPROUTS ~= false
+                    local itemType = item.type or "sprout"\n                    local enabled = (itemType == "sprout" and CONFIG.CHECK_SPROUTS ~= false
                         and (not CONFIG.ALLOWED_SPROUT_RARITIES or CONFIG.ALLOWED_SPROUT_RARITIES[normalizeRarity(item.rarity)] ~= false))
-                        or (item.type == "vicious" and CONFIG.CHECK_VICIOUS ~= false)
-                        or (item.type == "puffshroom" and CONFIG.CHECK_PUFFSHROOMS ~= false)
+                        or (itemType == "vicious" and CONFIG.CHECK_VICIOUS ~= false)
+                        or (itemType == "puffshroom" and CONFIG.CHECK_PUFFSHROOMS ~= false)
                     if enabled and not isTaskVisited(tostring(item.jobId)) then
                         shown += 1
-                        table.insert(lines,string.format("%d. %s · %s · %s",shown,item.type or "sprout",item.rarity or "",item.fieldName or ""))
+                        table.insert(lines,string.format("%d. %s · %s · %s",shown,itemType,item.rarity or item.level or "",item.fieldName or ""))
                         if shown >= 7 then break end
                     end
                 end
