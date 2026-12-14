@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Hopper Red HQ Bridge",
+  "version": "1.0.0",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://hopper-railway-production.up.railway.app/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options.html",
+  "action": {
+    "default_popup": "options.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://discord.com/channels/1263581820612513935/*"
+      ],
+      "js": [
+        "content.js"
+      ]
+    }
+  ]
+}
