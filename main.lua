@@ -8188,7 +8188,7 @@ function HopperData.allowSprout(rarity, field)
     local key = normalizeRarity(rarity)
     if CONFIG.ALLOWED_SPROUT_RARITIES and CONFIG.ALLOWED_SPROUT_RARITIES[key] == false then return false end
     local fields = (CONFIG.SPROUT_FIELDS or {})[key]
-    return not fields or next(fields) == nil or fields[field] == true
+    return type(fields) == "table" and fields[field] == true
 end
 
 function Looter:fetchNext()
@@ -10157,10 +10157,10 @@ do
             if list.Visible and build then build(list); build=nil end
         end)
     end
-    group(PAGE_SPROUTS,"Looter · Fields by rarity (none = all)",18,function(root)
+    group(PAGE_SPROUTS,"Looter · Loot only in selected fields",18,function(root)
         for i,info in ipairs(sproutRarities) do
             local key = info.key
-            group(root,info.label .. " · Fields",i*2,function(list)
+            group(root,info.label .. " · Loot only in fields",i*2,function(list)
                 for j,name in ipairs(HopperData.ALL_BSS_FIELDS) do
                     local fields = (CONFIG.SPROUT_FIELDS or {})[key] or {}
                     makeToggle(list,name,nil,fields[name]==true,j,function(enabled)
