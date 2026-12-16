@@ -111,14 +111,10 @@ function Save-State {
     } catch {}
 }
 
-function Clean-CrashHandlers {
-    Get-Process "RobloxCrashHandler", "WerFault" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-}
 
 function Launch-Roblox {
     param([string]$placeId, [string]$jobId, [string]$accName = "")
 
-    Clean-CrashHandlers
     Ensure-RegistryProtocol
 
     $targetPlace = if ($placeId -and $placeId -ne "") { $placeId } else { $DefaultPlaceId }
@@ -238,7 +234,6 @@ while ($true) {
                 # An instance closed or crashed!
                 Write-Host "[!] Р’РќРРњРђРќРР•: РћРєРЅРѕ Roblox Р·Р°РєСЂС‹Р»РѕСЃСЊ РёР»Рё РєСЂР°С€РЅСѓР»РѕСЃСЊ! (Р‘С‹Р»Рѕ: $($Global:LastKnownProcessCount), РѕСЃС‚Р°Р»РѕСЃСЊ: $currentCount)" -ForegroundColor Red
                 
-                Clean-CrashHandlers
 
                 # Cooldown check for relaunch (at least 8 seconds)
                 if ($now - $Global:LastRejoinTime -ge 8) {

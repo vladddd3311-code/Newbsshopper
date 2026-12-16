@@ -1,4 +1,11 @@
 local HopperData = {} -- Private storage keeps the chunk below the 200-local limit.
+-- Autoexec and teleport startup can both enter this chunk for the same job.
+do
+    local prev = rawget(_G, "BSS_HOPPER_START")
+    if type(prev) == "table" and prev.at and prev.job == game.JobId and os.clock() - prev.at < 20 then return end
+    HopperData.start = {job=game.JobId, at=os.clock()}
+    _G.BSS_HOPPER_START = HopperData.start
+end
 function HopperData.setRendering(enabled)
     enabled=enabled==true
     if HopperData.lastRendering==enabled then return end
@@ -243,26 +250,6 @@ end)
     return ok
 end
 
--- Хуки перехвата на уровне игры (MetaMethod & Function Hooks)
--- Перехватывают вызов Kick (ошибка 267) и любые Teleport напрямую в памяти!
-pcall(function()
-    if hookmetamethod and typeof(game) == "Instance" then
-        local oldNamecall
-        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            local method = getnamecallmethod()
-            if (method == "Kick" or method == "kick") and (self == player or self == game:GetService("Players").LocalPlayer) then
-                armTeleportPersistence()
-                task.spawn(function()
-                    task.wait(0.5)
-                    if rejoinSame then rejoinSame() end
-                end)
-                return nil
-            end
-            return oldNamecall(self, ...)
-        end)
-    end
-end)
-
 -- Сразу вооружаем очередь телепорта в памяти экзекутора
 armTeleportPersistence()
 
@@ -474,8 +461,10 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 --  ЗАЩИТА ОТ ДУБЛЕЙ
 -- ══════════════════════════════════════════════════════════════════════
+local Hopper, gui
 local OLD = rawget(_G, "BSS_Hopper")
-if OLD and type(OLD.Destroy) == "function" then pcall(OLD.Destroy) end
+if type(OLD) == "table" and type(OLD.Destroy) == "function" then pcall(OLD.Destroy) end
+OLD = nil
 
 local MY_TOKEN = {}
 _G.BSS_HOPPER_TOKEN = MY_TOKEN
@@ -483,7 +472,9 @@ local function alive() return rawget(_G, "BSS_HOPPER_TOKEN") == MY_TOKEN end
 
 local myConns = {}
 function trackConn(conn)
-    if conn then table.insert(myConns, conn) end
+    if conn then
+        if alive() then myConns[conn] = true else pcall(function() conn:Disconnect() end) end
+    end
     return conn
 end
 
@@ -523,13 +514,18 @@ function setLeftMouseHeld(shouldHold)
 end
 
 function stopEverything()
+    if not alive() then return end
+    _G.BSS_HOPPER_TOKEN = nil
+    if _G.BSS_HOPPER_START == HopperData.start then _G.BSS_HOPPER_START = nil end
+    _G.BSS_Hopper = nil
+    if stopFlightNow then pcall(stopFlightNow) end
     if cancelRareTween then pcall(cancelRareTween) end
     if restoreAtlasGraphics then pcall(restoreAtlasGraphics) end
     pcall(function() setLeftMouseHeld(false) end)
     if type(Hopper) == "table" and Hopper.Mode then
         pcall(function() Hopper.Mode:Stop() end)
     end
-    for _, c in ipairs(myConns) do pcall(function() c:Disconnect() end) end
+    for c in pairs(myConns) do pcall(function() c:Disconnect() end) end
     myConns = {}
     pcall(function() if gui then gui:Destroy() end end)
 end
@@ -863,7 +859,11 @@ function applySuperOptimization(enabled)
                 Terrain.WaterTransparency = 1
                 pcall(function() Terrain.Decoration = false end)
             end
-            for _, obj in ipairs(Workspace:GetDescendants()) do
+            for i, obj in ipairs(Workspace:GetDescendants()) do
+                if i % 256 == 0 then
+                    task.wait()
+                    if not alive() or not CONFIG.SUPER_OPTIMIZE then return end
+                end
                 if obj:IsA("ParticleEmitter") or obj:IsA("Smoke") or obj:IsA("Fire")
                     or obj:IsA("Sparkles") or obj:IsA("Trail") or obj:IsA("Beam") then
                     obj.Enabled = false
@@ -877,7 +877,7 @@ function applySuperOptimization(enabled)
             if type(setfpscap) == "function" then
                 pcall(setfpscap, math.clamp(tonumber(CONFIG.TARGET_FPS) or 30,15,60))
             end
-            pcall(function() collectgarbage("collect") end)
+
             log("Оптимизация", "⚡ Ультра-оптимизация включена: тени, частицы и тяжелые эффекты отключены, FPS ограничен для снижения нагрузки!")
         else
             Lighting.GlobalShadows = true
@@ -888,14 +888,6 @@ function applySuperOptimization(enabled)
         end
     end)
 end
-
--- Фоновая периодическая очистка мусора ОЗУ каждые 60 секунд
-task.spawn(function()
-    while alive() do
-        task.wait(60)
-        pcall(function() collectgarbage("collect") end)
-    end
-end)
 
 -- Оптимизация графики клиента. Не удаляет игровые объекты/токены и не меняет логику фарма.
 function applyAntiLag(enabled)
@@ -1035,6 +1027,16 @@ do
                         property(terrain,key,cfg.main and 0 or nil)
                     end
                 end
+                if not active then
+                    for obj in pairs(originals) do
+                        if obj.Parent then
+                            for key,value in pairs(originals[obj]) do pcall(function() obj[key]=value end) end
+                        end
+                    end
+                    table.clear(originals)
+                    table.clear(pending)
+                    continue
+                end
                 local objects = Workspace:GetDescendants()
                 for _, obj in ipairs(lighting:GetDescendants()) do objects[#objects+1]=obj end
                 for _, obj in ipairs(pg:GetChildren()) do objects[#objects+1]=obj end
@@ -1131,9 +1133,6 @@ function applyPotatoMode(enabled)
         end
     end)
 
-    if enabled then
-        pcall(function() collectgarbage("collect") end)
-    end
 end
 
 function apply3dRendering(disabled)
@@ -1399,6 +1398,7 @@ function setFlightNoclip(enabled)
     else
         if noclipSteppedConn then
             pcall(function() noclipSteppedConn:Disconnect() end)
+            myConns[noclipSteppedConn] = nil
             noclipSteppedConn = nil
         end
         local character = player and player.Character
@@ -7644,7 +7644,6 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 local Searcher = {}
 Searcher.__index = Searcher
-local Hopper
 
 function Searcher.New()
     return setmetatable({
@@ -7896,26 +7895,32 @@ function HopperData.AtlasIdle.set(enabled)
     if not enabled then idle.status = "Atlas paused" end
     local bridge = _G.BssFarmerIdleBridge
     if bridge then
+        if idle.bridge == bridge and idle.applied == enabled then return end
         local ok, err = pcall(bridge.SetIdle, enabled)
+        if ok then idle.bridge, idle.applied = bridge, enabled end
         idle.status = ok and (enabled and "Atlas · farming while queue is empty" or "Atlas paused") or ("Atlas: " .. tostring(err))
         return
     end
-    if not enabled or idle.loading or os.clock() < idle.retryAt then return end
+    idle.bridge, idle.applied = nil, nil
+    if not enabled or idle.loading or os.clock() < idle.retryAt or not alive() or isTeleportInProgress then return end
     idle.loading = true
     idle.status = "Loading Atlas…"
     task.spawn(function()
         local ok, err = pcall(function()
             local source = game:HttpGet("https://raw.githubusercontent.com/vladddd3311-code/BssFarmer/main/BssFarmer.lua?t=" .. os.time())
+            if not alive() or not idle.wanted or isTeleportInProgress then idle.wanted=false; return end
             local fn, compileError = loadstring(source)
+            source = nil
             assert(fn, compileError)
-            fn()
+            if not _G.BssFarmerIdleBridge then fn() end
+            fn = nil
             local deadline = os.clock() + 90
             repeat task.wait(0.25) until _G.BssFarmerIdleBridge or os.clock() > deadline or not alive()
             assert(_G.BssFarmerIdleBridge, "Atlas initialization timed out")
-            _G.BssFarmerIdleBridge.SetIdle(idle.wanted and CONFIG.ATLAS_IDLE_ENABLED ~= false and alive())
+            if alive() then idle.set(idle.wanted and not isTeleportInProgress) end
         end)
         idle.loading = false
-        idle.retryAt = os.clock() + 30
+        idle.retryAt = os.clock() + (ok and 0 or 120)
         idle.status = ok and (idle.wanted and "Atlas · farming while queue is empty" or "Atlas paused") or ("Atlas: " .. tostring(err))
     end)
 end
@@ -9079,7 +9084,6 @@ local refresh
 local showPage
 local setWindow
 local C
-local gui
 local planterEngineLabel
 local checkedServersLabel
 local farmFieldText
@@ -11249,7 +11253,7 @@ makeBtn(drawerContent, "Force Server Hop", "🚀", C.card, 10, function()
 end)
 
 makeBtn(drawerContent, "Clean RAM Garbage", "🧹", C.card, 11, function()
-    collectgarbage("collect")
+    pcall(collectgarbage,"collect")
 end)
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -11920,6 +11924,7 @@ if not guiOk then showFatal(guiErr) end
 --  СТАРТ
 -- ══════════════════════════════════════════════════════════════════════
 local function boot()
+    if not alive() then return end
     Hopper.OnModeChanged = function(mode)
         if HopperData.VALID_MODES[mode] then
             lastMode = mode
@@ -11996,6 +12001,7 @@ print("  Бот     : " .. tostring(CONFIG.API_URL))
 print("  ЛКМ змейка — вкл/выкл | ПКМ/F — меню | P — вкл/выкл")
 print("=====================================================")
 
+if not alive() then return end
 _G.BSS_Hopper = {
     Switch = Hopper.SwitchMode,
     Toggle = Hopper.Toggle,
